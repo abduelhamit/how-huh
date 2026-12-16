@@ -6,9 +6,8 @@ function how
     end
     set -l cmd (HOWHUH_WRAPPER=fish command how $argv)
     set -l code $status
-    # shortcut: a multi-line command comes as a list, which fish 4.9 joins with
-    # newlines, unchecked on fish 3; join them here if fish 3 users report it.
-    # How asks Claude for one line.
+    # A multi-line command comes as a list; commandline joins it with newlines
+    # (checked on fish 3.7 and 4.9).
     if test $code -eq 0; and test -n "$cmd"
         commandline -r -- $cmd
     end
