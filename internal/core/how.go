@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strings"
 	"syscall"
 
@@ -107,6 +108,13 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 		switch choice {
 		case "run":
 			return run(p, cmd)
+		case "copy":
+			if err := copyToClipboard(p, cmd); err != nil {
+				fail(p, "how", err)
+				continue
+			}
+			say(p, lipgloss.NewStyle().Faint(true), "Copied to the clipboard.")
+			return 0 // like Run it, Copy is the end: How has done its job
 		case "cancel":
 			return 130
 		}
@@ -138,6 +146,32 @@ func run(p Process, cmd string) int {
 	}
 	say(p, lipgloss.NewStyle().Faint(true), fmt.Sprintf("Exit code %d.", code))
 	return code
+}
+
+// copyToClipboard hands cmd to the first clipboard tool on PATH: pbcopy on
+// macOS, else wl-copy under Wayland, xclip or xsel. The tool's own errors go
+// to stderr.
+// shortcut: no OSC 52 fallback, so over SSH without a clipboard tool Copy
+// fails; add it if users ask.
+func copyToClipboard(p Process, cmd string) error {
+	tools := [][]string{{"pbcopy"}, {"xclip", "-selection", "clipboard"}, {"xsel", "--clipboard", "--input"}}
+	if p.getenv("WAYLAND_DISPLAY") != "" {
+		tools = slices.Insert(tools, 1, []string{"wl-copy"})
+	}
+	for _, t := range tools {
+		if _, err := exec.LookPath(t[0]); err != nil {
+			continue
+		}
+		c := exec.Command(t[0], t[1:]...)
+		// Not captured: xclip and wl-copy stay in the background holding the
+		// clipboard, and with them any pipe they were given.
+		c.Stdin, c.Stderr = strings.NewReader(cmd), p.Stderr
+		if err := c.Run(); err != nil {
+			return &Error{What: "couldn't copy to the clipboard.", Detail: t[0] + ": " + err.Error()}
+		}
+		return nil
+	}
+	return &Error{What: "found no clipboard tool.", Next: "Install `wl-copy`, `xclip` or `xsel`, or pick another action."}
 }
 
 // command asks for How's command for exchange: the task, then each command

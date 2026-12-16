@@ -4,9 +4,12 @@ import (
 	"bytes"
 	"context"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/abduelhamit/how-huh/internal/core"
 )
@@ -122,5 +125,39 @@ func TestRunItRunsTheCommandInAChildShellAndEndsWithItsExitCode(t *testing.T) {
 	}
 	if !strings.Contains(r.stderr, "oops\n") || !strings.HasSuffix(r.stderr, "Exit code 3.\n") {
 		t.Errorf("stderr lacks the command's stderr or its exit code:\n%q", r.stderr)
+	}
+}
+
+func TestCopyPutsTheCommandOnTheClipboardAndEndsHow(t *testing.T) {
+	dir := t.TempDir()
+	clip := filepath.Join(dir, "clipboard")
+	// First on PATH, so it stands in for the real one on macOS and Linux.
+	stub := "#!/bin/sh\n/bin/cat > '" + clip + "'\n"
+	if err := os.WriteFile(filepath.Join(dir, "pbcopy"), []byte(stub), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, zshEnglish, pickCopy)
+	if r.code != 0 || r.stdout != "" {
+		t.Errorf("exit %d, stdout %q; want 0 and nothing", r.code, r.stdout)
+	}
+	if got, err := os.ReadFile(clip); err != nil || string(got) != "ls -lS" {
+		t.Errorf("clipboard = %q, %v; want the command", got, err)
+	}
+	if !strings.HasSuffix(r.stderr, "Copied to the clipboard.\n") {
+		t.Errorf("stderr doesn't say it copied:\n%q", r.stderr)
+	}
+}
+
+func TestCopyWithoutAClipboardToolSaysSoAndReturnsToTheMenu(t *testing.T) {
+	t.Setenv("PATH", t.TempDir())
+	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, zshEnglish, pickCopy, "\x1b")
+	if r.code != 130 {
+		t.Errorf("exit %d, want 130 from Esc in the menu shown again", r.code)
+	}
+	want := "how: found no clipboard tool.\nInstall `wl-copy`, `xclip` or `xsel`, or pick another action.\nls -lS\n"
+	if !strings.Contains(ansi.Strip(r.stderr), want) {
+		t.Errorf("stderr lacks the error and the command again:\n%s", ansi.Strip(r.stderr))
 	}
 }
