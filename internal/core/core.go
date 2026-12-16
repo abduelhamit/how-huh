@@ -50,6 +50,9 @@ func (p Process) getenv(key string) string {
 	return ""
 }
 
+// wrapped reports whether How runs under the Shell wrapper.
+func (p Process) wrapped() bool { return p.getenv("HOWHUH_WRAPPER") != "" }
+
 // userMessage builds the one user message both Routes send: the Context, with
 // any extra lines, then the text wrapped in tag. The shell is the Shell
 // wrapper's, which only How gets, else $SHELL's.

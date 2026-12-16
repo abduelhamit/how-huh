@@ -14,7 +14,7 @@ import (
 // unless it's already active, and writes the line that loads it on yes.
 func offerWrapper(p Process) {
 	home := p.getenv("HOME")
-	if p.getenv("HOWHUH_WRAPPER") != "" || !filepath.IsAbs(home) { // else the files would land in the cwd
+	if p.wrapped() || !filepath.IsAbs(home) { // else the files would land in the cwd
 		return
 	}
 	// xdg is the XDG base directory in key, or fallback under home; a relative

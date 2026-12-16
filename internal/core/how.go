@@ -77,7 +77,7 @@ Options:
 // exit code.
 func How(ctx context.Context, b Backend, p Process, args []string) int {
 	info := p
-	if p.getenv("HOWHUH_WRAPPER") != "" {
+	if p.wrapped() {
 		info.Stdout = p.Stderr // stdout carries only the command, for the wrapper to put on the prompt
 	}
 	if len(args) > 0 && args[0] == "--shell-init" {
@@ -98,7 +98,7 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 	switch {
 	case cmd == "":
 		return code
-	case p.StdinTTY && (p.StdoutTTY || p.getenv("HOWHUH_WRAPPER") != ""): // never through /dev/tty
+	case p.StdinTTY && (p.StdoutTTY || p.wrapped()): // never through /dev/tty
 		return menu(ctx, b, p, []string{task}, cmd)
 	}
 	fmt.Fprintln(p.Stdout, cmd)
@@ -124,7 +124,7 @@ func Revise(ctx context.Context, b Backend, p Process, exchange []string) int {
 // they offer the Shell wrapper, whatever the command's exit code.
 func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd string) int {
 	first := huh.NewOption("Run it", "run")
-	if p.getenv("HOWHUH_WRAPPER") != "" {
+	if p.wrapped() {
 		first = huh.NewOption("Put on prompt", "prompt")
 	}
 	for {
