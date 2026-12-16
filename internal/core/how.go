@@ -15,7 +15,6 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
-	"charm.land/lipgloss/v2"
 )
 
 // howPrompt is how.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -156,7 +155,7 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 				fail(p, "how", err)
 				continue
 			}
-			say(p, lipgloss.NewStyle().Faint(true), "Copied to the clipboard.")
+			say(p, faint, "Copied to the clipboard.")
 			offerWrapper(p)
 			return 0 // like Run it, Copy is the end: How has done its job
 		case "revise":
@@ -206,7 +205,7 @@ func run(p Process, cmd string) int {
 	if ws, ok := c.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		code = 128 + int(ws.Signal()) // as shells report it
 	}
-	say(p, lipgloss.NewStyle().Faint(true), fmt.Sprintf("Exit code %d.", code))
+	say(p, faint, fmt.Sprintf("Exit code %d.", code))
 	return code
 }
 

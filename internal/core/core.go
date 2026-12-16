@@ -142,6 +142,9 @@ func styled(p Process, w io.Writer, tty bool) (io.Writer, bool) {
 	return &colorprofile.Writer{Forward: w, Profile: colorprofile.Env(p.Env)}, true
 }
 
+// faint is the style of side notes and error details.
+var faint = lipgloss.NewStyle().Faint(true)
+
 // say prints s on stderr, in st when styled.
 func say(p Process, st lipgloss.Style, s string) {
 	w, color := styled(p, p.Stderr, p.StderrTTY)
@@ -185,7 +188,7 @@ func fail(p Process, prog string, err error) int {
 	if e.Detail != "" {
 		// Line by line: lipgloss pads a multi-line block to its widest line.
 		for _, line := range strings.Split(e.Detail, "\n") {
-			fmt.Fprintln(w, style(lipgloss.NewStyle().Faint(true), "  "+line))
+			fmt.Fprintln(w, style(faint, "  "+line))
 		}
 	}
 	if e.Next != "" {

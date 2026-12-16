@@ -59,7 +59,7 @@ func offerWrapper(p Process) {
 	skipped := "Skipped. To add it later, put `" + line + "` in `" + file + "`."
 	answer, err := prompt(p, "Set up the shell wrapper, to put commands on your prompt? [Y/n]")
 	if answer = strings.ToLower(strings.TrimSpace(answer)); err != nil || answer != "" && answer != "y" && answer != "yes" {
-		say(p, lipgloss.NewStyle().Faint(true), skipped)
+		say(p, faint, skipped)
 		return
 	}
 	if err := writeLine(file, line, shell == "fish"); err != nil {

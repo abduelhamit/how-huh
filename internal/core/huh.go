@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/lipgloss/v2"
 )
 
 // huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -63,7 +62,7 @@ func explain(ctx context.Context, b Backend, p Process, prog, cmd string, w io.W
 		return fail(p, prog, &Error{What: "couldn't render the explanation.", Detail: err.Error()})
 	}
 	if cutOff {
-		say(p, lipgloss.NewStyle().Faint(true), "(explanation cut off)")
+		say(p, faint, "(explanation cut off)")
 		return 1
 	}
 	return 0
