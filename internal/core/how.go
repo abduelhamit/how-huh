@@ -8,6 +8,9 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 )
 
 // howPrompt is how.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -58,13 +61,56 @@ Options:
   --version  Show the version
 `
 
-// How answers the task in args (or on stdin) with a bare command on stdout
-// and returns the exit code.
+// How answers the task in args (or on stdin) with a command, then shows its
+// menu on a terminal, else prints the bare command on stdout. It returns the
+// exit code.
 func How(ctx context.Context, b Backend, p Process, args []string) int {
 	task, code := input(p, "how", howUsage, "What do you want to do?", args)
 	if task == "" {
 		return code
 	}
+	cmd, code := command(ctx, b, p, []string{task})
+	switch {
+	case cmd == "":
+		return code
+	case p.StdinTTY && p.StdoutTTY: // never through /dev/tty
+		return menu(ctx, b, p, []string{task}, cmd)
+	}
+	fmt.Fprintln(p.Stdout, cmd)
+	return 0
+}
+
+// menu shows cmd and How's actions on stderr until one ends How, and returns
+// the exit code. exchange is what cmd answers: the task, then each earlier
+// command and refinement in turn.
+func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd string) int {
+	for {
+		fmt.Fprintln(p.Stderr, cmd)
+		var choice string
+		err := form(p, huh.NewSelect[string]().Title("What now?").Options(
+			huh.NewOption("Run it", "run"),
+			huh.NewOption("Copy to clipboard", "copy"),
+			huh.NewOption("Revise", "revise"),
+			huh.NewOption("Explain (Huh)", "explain"),
+			huh.NewOption("Cancel", "cancel"),
+		).Value(&choice))
+		switch {
+		case errors.Is(err, huh.ErrUserAborted):
+			return 130
+		case err != nil:
+			return fail(p, "how", &Error{What: "couldn't show the menu.", Detail: err.Error()})
+		}
+		switch choice {
+		case "cancel":
+			return 130
+		}
+	}
+}
+
+// command asks for How's command for exchange: the task, then each command
+// and refinement in turn. An empty command comes with the exit code, after
+// any error is shown.
+func command(ctx context.Context, b Backend, p Process, exchange []string) (string, int) {
 	tools := strings.Join(p.Tools, ", ")
 	if tools == "" {
 		// how.md reads a probed tool missing from the line as not installed, so
@@ -72,23 +118,24 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 		// read as "not checked".
 		tools = "none"
 	}
-	answer, err := b.Ask(ctx, howSystem, userMessage(p, "task", task, "installed tools: "+tools), commandSchema)
+	answer, err := ask(ctx, b, p, howSystem, userMessage(p, "task", exchange[0], "installed tools: "+tools), commandSchema)
 	var reply struct{ Command string }
 	var refusal *Refusal
 	detail := "" // the model's text, if any
 	switch {
+	case errors.Is(err, tea.ErrInterrupted):
+		return "", 130
 	case errors.As(err, &refusal):
 		detail = refusal.Text
 	case errors.Is(err, ErrCutOff): // the partial answer is a fragment of JSON
 	case err != nil:
-		return fail(p, "how", err)
+		return "", fail(p, "how", err)
 	case json.Unmarshal([]byte(answer), &reply) != nil:
 		detail = strings.TrimSpace(answer) // a gateway that ignored the schema
 	}
 	cmd := strings.TrimSpace(reply.Command)
 	if cmd == "" {
-		return fail(p, "how", &Error{What: "Claude gave no command for that.", Detail: detail, Next: "Try rephrasing the task."})
+		return "", fail(p, "how", &Error{What: "Claude gave no command for that.", Detail: detail, Next: "Try rephrasing the task."})
 	}
-	fmt.Fprintln(p.Stdout, cmd)
-	return 0
+	return cmd, 0
 }

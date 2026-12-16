@@ -230,14 +230,19 @@ func input(p Process, prog, usage, title string, args []string) (string, int) {
 // prompt asks for one line on stderr. Esc and Ctrl-C give huh.ErrUserAborted.
 func prompt(p Process, title string) (string, error) {
 	var s string
+	err := form(p, huh.NewInput().Title(title).Value(&s))
+	return s, err
+}
+
+// form shows field on stderr. Esc and Ctrl-C give huh.ErrUserAborted.
+func form(p Process, field huh.Field) error {
 	km := huh.NewDefaultKeyMap()
 	km.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc")) // the default is Ctrl-C only
-	err := huh.NewForm(huh.NewGroup(huh.NewInput().Title(title).Value(&s))).
+	return huh.NewForm(huh.NewGroup(field)).
 		WithShowHelp(false).WithKeyMap(km).
 		// A terminal reports its own size; other writers (tests) need one to draw at all.
 		// It must come first: it replaces the form's program options.
 		WithProgramOptions(tea.WithWindowSize(80, 24)).
 		WithInput(p.Stdin).WithOutput(p.Stderr).
 		Run()
-	return s, err
 }
