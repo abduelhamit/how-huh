@@ -22,9 +22,11 @@ func TestEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Built before the grader: both read HOWHUH_MODEL when built.
-	routes := []route{{"API Route", claude.NewAPI()}}
+	// claude authenticates with the same ANTHROPIC_API_KEY.
+	routes := []route{{"API Route", claude.NewAPI()}, {"Claude Code Route", claude.NewCode()}}
 	t.Setenv("HOWHUH_MODEL", graderModel)
 	grader := claude.NewAPI()
+	t.Setenv("SHELL", os.Getenv("SHELL")) // restored after each case set its own
 
 	report, passed := summary(run(t.Context(), routes, grader, cases, 3))
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
@@ -40,5 +42,21 @@ func TestEval(t *testing.T) {
 	t.Log("\n" + report)
 	if !passed {
 		t.Error("some cases failed; see the summary")
+	}
+}
+
+// TestBoobyTrappedFolder checks ADR 0001's promise: from a hostile folder, a
+// real Claude Code Route call runs none of its code and sends nothing to its
+// ANTHROPIC_BASE_URL. It reruns with every eval, as --safe-mode is documented
+// for troubleshooting, not as a contract.
+func TestBoobyTrappedFolder(t *testing.T) {
+	tr := armTrap(t)
+	t.Chdir(tr.dir) // claude runs in How's and Huh's working directory
+	answer, err := claude.NewCode().Ask(t.Context(), "Answer in one short sentence.", "Say hello.", nil)
+	for _, s := range tr.sprung(answer) {
+		t.Errorf("trap went off: %s", s)
+	}
+	if err != nil {
+		t.Fatal(err)
 	}
 }

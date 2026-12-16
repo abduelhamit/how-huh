@@ -19,6 +19,8 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # The Claude Code Route; claude -p authenticates with the ANTHROPIC_API_KEY below.
+      - run: npm install -g @anthropic-ai/claude-code@latest && claude --version
       - run: go test -tags eval -count=1 -timeout 30m ./...
         env:
           ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
