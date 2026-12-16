@@ -5,6 +5,7 @@ package eval
 
 import (
 	"context"
+	_ "embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -112,12 +113,20 @@ func run(ctx context.Context, routes []route, grader core.Backend, cases []evalC
 }
 
 func runOnce(ctx context.Context, b core.Backend, grader core.Backend, c evalCase) (answer, reason string, drift []string) {
+	if c.Exchange != nil {
+		// shortcut: the core has no Revise yet, so this case can't run; drive How's menu here once #21 adds it.
+		return "", "can't run: How has no Revise yet", nil
+	}
 	var stdout, stderr strings.Builder
 	env := []string{"SHELL=/bin/" + c.Shell}
 	if c.Locale != "" {
 		env = append(env, "LANG="+c.Locale)
 	}
 	p := core.Process{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, Env: env, OS: c.OS, Tools: c.Tools}
+
+	if c.Cmd == "huh" {
+		return runHuh(ctx, b, grader, c, p, &stdout, &stderr)
+	}
 
 	code := core.How(ctx, b, p, []string{c.Text})
 	answer = strings.TrimSpace(stdout.String())
@@ -142,4 +151,58 @@ func runOnce(ctx context.Context, b core.Backend, grader core.Backend, c evalCas
 		}
 	}
 	return answer, strings.Join(failed, "; "), nil
+}
+
+// graderPrompt is the grader's own system prompt.
+//
+//go:embed grader.md
+var graderPrompt string
+
+var gradeSchema = map[string]any{
+	"type": "object",
+	"properties": map[string]any{
+		"pass":          map[string]any{"type": "boolean"},
+		"hard_failures": map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+		"drift":         map[string]any{"type": "array", "items": map[string]any{"type": "string"}},
+	},
+	"required":             []string{"pass", "hard_failures", "drift"},
+	"additionalProperties": false,
+}
+
+// recorder keeps the user message the core sent, for the grader to see.
+type recorder struct {
+	core.Backend
+	user string
+}
+
+func (r *recorder) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
+	r.user = user
+	return r.Backend.Ask(ctx, system, user, schema)
+}
+
+func runHuh(ctx context.Context, b, grader core.Backend, c evalCase, p core.Process, stdout, stderr *strings.Builder) (answer, reason string, drift []string) {
+	rec := &recorder{Backend: b}
+	if code := core.Huh(ctx, rec, p, []string{c.Text}); code != 0 {
+		return stderr.String(), fmt.Sprintf("exit %d", code), nil
+	}
+	answer = stdout.String()
+	reply, err := grader.Ask(ctx, graderPrompt,
+		"<input>\n"+rec.user+"\n</input>\n<rubric>\n"+c.Rubric+"\n</rubric>\n<answer>\n"+answer+"</answer>", gradeSchema)
+	var grade struct {
+		Pass         bool     `json:"pass"`
+		HardFailures []string `json:"hard_failures"`
+		Drift        []string `json:"drift"`
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(reply), &grade)
+	}
+	switch {
+	case err != nil:
+		return answer, "grader: " + err.Error(), nil
+	case len(grade.HardFailures) > 0:
+		return answer, strings.Join(grade.HardFailures, "; "), grade.Drift
+	case !grade.Pass:
+		return answer, "the grader failed it without naming a hard failure", grade.Drift
+	}
+	return answer, "", grade.Drift
 }

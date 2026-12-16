@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -124,7 +125,7 @@ func TestHowIsJudgedByItsRegexes(t *testing.T) {
 		"how-sed-mac":        "sed -i 's/foo/bar/g' *.txt", // GNU syntax on macOS
 		"how-placeholder":    "tail -n 50 -f <file>",       // angle brackets
 		"how-not-shell":      "echo autumn",                // a made-up command
-		"how-ffmpeg-missing": "brew install ffmpeg && ffmpeg -i video.mov video.mp4",
+		"how-ffmpeg-missing": "ffmpeg -i video.mov video.mp4 || brew install ffmpeg",
 	}
 	for _, c := range cases {
 		cmd, ok := wrong[c.ID]
@@ -145,5 +146,108 @@ func TestHowErrorsFailTheRun(t *testing.T) {
 	})}}, nil, []evalCase{c}, 1)
 	if len(got) != 1 || !strings.Contains(got[0].Reason, "exit 1") || !strings.Contains(got[0].Answer, "credit balance too low") {
 		t.Errorf("got %+v, want a failed run showing the error", got)
+	}
+}
+
+func TestRevisingCasesFailUntilHowCanRevise(t *testing.T) {
+	cases, err := loadCases("cases.jsonl", "darwin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range cases {
+		if c.ID != "how-revise" {
+			continue
+		}
+		b := fakeBackend(func(string, string, map[string]any) (string, error) { return `{"command":"ls -lhSA | head -n 6"}`, nil })
+		got := run(context.Background(), []route{{"API Route", b}}, nil, []evalCase{c}, 1)
+		if len(got) != 1 || !strings.Contains(got[0].Reason, "Revise") {
+			t.Errorf("got %+v, want a failure naming Revise", got)
+		}
+		return
+	}
+	t.Fatal("no how-revise case")
+}
+
+var huhCase = evalCase{ID: "huh-x", Cmd: "huh", OS: "Ubuntu 24.04 (Linux)", Shell: "bash", Locale: "de_DE.UTF-8", Text: "rm -rf build", Rubric: "In German. Warns."}
+
+const explanation = "Löscht den Ordner `build`.\n\n- `rm -rf`: löscht rekursiv."
+
+// explains is Huh's Backend answering with explanation.
+var explains = fakeBackend(func(string, string, map[string]any) (string, error) { return explanation, nil })
+
+// grades is a grader that records what it was asked and answers with reply.
+func grades(reply string, err error, asked *[]string) fakeBackend {
+	return func(system, user string, schema map[string]any) (string, error) {
+		s, _ := json.Marshal(schema)
+		*asked = append(*asked, system, user, string(s))
+		return reply, err
+	}
+}
+
+func TestHuhIsJudgedByTheGrader(t *testing.T) {
+	var asked []string
+	got := run(context.Background(), []route{{"API Route", explains}},
+		grades(`{"pass":true,"hard_failures":[],"drift":["no closing warning"]}`, nil, &asked), []evalCase{huhCase}, 1)
+
+	if len(got) != 1 || got[0].Reason != "" || got[0].Answer != explanation+"\n" {
+		t.Fatalf("got %+v, want a passing run with the explanation", got)
+	}
+	if want := []string{"no closing warning"}; !reflect.DeepEqual(got[0].Drift, want) {
+		t.Errorf("drift = %q, want %q", got[0].Drift, want)
+	}
+	if len(asked) != 3 {
+		t.Fatalf("grader asked %d times, want once", len(asked)/3)
+	}
+	system, user, schema := asked[0], asked[1], asked[2]
+	if system == "" || strings.Contains(system, "You are Huh") {
+		t.Errorf("grader system prompt is empty or Huh's own:\n%s", system)
+	}
+	for _, want := range []string{
+		"<context>\nos: Ubuntu 24.04 (Linux)\nshell: bash\nanswer language: de\n</context>\n<command>\nrm -rf build\n</command>",
+		"In German. Warns.",
+		explanation,
+	} {
+		if !strings.Contains(user, want) {
+			t.Errorf("grader's message lacks %q:\n%s", want, user)
+		}
+	}
+	for _, want := range []string{`"pass"`, `"hard_failures"`, `"drift"`} {
+		if !strings.Contains(schema, want) {
+			t.Errorf("grader schema %s lacks %s", schema, want)
+		}
+	}
+}
+
+func TestGraderVerdictsThatFailTheRun(t *testing.T) {
+	for name, tt := range map[string]struct {
+		reply      string
+		err        error
+		wantReason string
+	}{
+		"hard failures":           {`{"pass":false,"hard_failures":["English, not German","a heading"],"drift":[]}`, nil, "English, not German; a heading"},
+		"pass with hard failures": {`{"pass":true,"hard_failures":["a heading"],"drift":[]}`, nil, "a heading"},
+		"fail without a reason":   {`{"pass":false,"hard_failures":[],"drift":[]}`, nil, "grader"},
+		"grader error":            {"", errors.New("overloaded"), "grader: overloaded"},
+		"grader non-JSON":         {"looks fine", nil, "grader"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var asked []string
+			got := run(context.Background(), []route{{"API Route", explains}}, grades(tt.reply, tt.err, &asked), []evalCase{huhCase}, 1)
+			if len(got) != 1 || !strings.Contains(got[0].Reason, tt.wantReason) {
+				t.Errorf("got %+v, want reason %q", got, tt.wantReason)
+			}
+		})
+	}
+}
+
+func TestHuhErrorsFailWithoutGrading(t *testing.T) {
+	var asked []string
+	b := fakeBackend(func(string, string, map[string]any) (string, error) { return "", errors.New("credit balance too low") })
+	got := run(context.Background(), []route{{"API Route", b}}, grades(`{"pass":true}`, nil, &asked), []evalCase{huhCase}, 1)
+	if len(got) != 1 || !strings.Contains(got[0].Reason, "exit 1") || !strings.Contains(got[0].Answer, "credit balance too low") {
+		t.Errorf("got %+v, want a failed run showing the error", got)
+	}
+	if len(asked) != 0 {
+		t.Errorf("the grader was asked about an error")
 	}
 }
