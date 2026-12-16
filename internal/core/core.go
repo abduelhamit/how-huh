@@ -1,5 +1,6 @@
 // Package core is what How and Huh share: input rules, the Context, the
-// user message, the prompts and the error shape. Backends only transport.
+// user message, the prompts and the error shape. A Backend only receives
+// the requests and returns the answers.
 package core
 
 import (
