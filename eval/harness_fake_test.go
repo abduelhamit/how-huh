@@ -149,7 +149,7 @@ func TestHowErrorsFailTheRun(t *testing.T) {
 	}
 }
 
-func TestRevisingCasesFailUntilHowCanRevise(t *testing.T) {
+func TestRevisingCasesSendTheExchange(t *testing.T) {
 	cases, err := loadCases("cases.jsonl", "darwin")
 	if err != nil {
 		t.Fatal(err)
@@ -158,10 +158,20 @@ func TestRevisingCasesFailUntilHowCanRevise(t *testing.T) {
 		if c.ID != "how-revise" {
 			continue
 		}
-		b := fakeBackend(func(string, string, map[string]any) (string, error) { return `{"command":"ls -lhSA | head -n 6"}`, nil })
+		var user string
+		b := fakeBackend(func(_, u string, _ map[string]any) (string, error) {
+			user = u
+			return `{"command":"ls -lhSA | head -n 6"}`, nil
+		})
 		got := run(context.Background(), []route{{"API Route", b}}, nil, []evalCase{c}, 1)
-		if len(got) != 1 || !strings.Contains(got[0].Reason, "Revise") {
-			t.Errorf("got %+v, want a failure naming Revise", got)
+		if len(got) != 1 || got[0].Reason != "" {
+			t.Errorf("got %+v, want a passing run", got)
+		}
+		want := "<exchange>\n<task>\nlist the files here by size\n</task>\n<command>\nls -lS\n</command>\n" +
+			"<refinement>\nonly the 5 biggest, human-readable sizes\n</refinement>\n<command>\nls -lhS | head -n 6\n</command>\n" +
+			"<refinement>\ninclude hidden files too\n</refinement>\n</exchange>"
+		if !strings.HasSuffix(user, want) {
+			t.Errorf("user message:\n%s\nwant suffix:\n%s", user, want)
 		}
 		return
 	}

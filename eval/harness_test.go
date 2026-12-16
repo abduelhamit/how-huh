@@ -113,10 +113,6 @@ func run(ctx context.Context, routes []route, grader core.Backend, cases []evalC
 }
 
 func runOnce(ctx context.Context, b core.Backend, grader core.Backend, c evalCase) (answer, reason string, drift []string) {
-	if c.Exchange != nil {
-		// shortcut: the core has no Revise yet, so this case can't run; drive How's menu here once #21 adds it.
-		return "", "can't run: How has no Revise yet", nil
-	}
 	var stdout, stderr strings.Builder
 	env := []string{"SHELL=/bin/" + c.Shell}
 	if c.Locale != "" {
@@ -128,7 +124,18 @@ func runOnce(ctx context.Context, b core.Backend, grader core.Backend, c evalCas
 		return runHuh(ctx, b, grader, c, p, &stdout, &stderr)
 	}
 
-	code := core.How(ctx, b, p, []string{c.Text})
+	code := 0
+	if c.Exchange != nil {
+		var exchange []string
+		for _, turn := range c.Exchange {
+			for _, text := range turn { // one key each, in the order core.Revise tags them
+				exchange = append(exchange, text)
+			}
+		}
+		code = core.Revise(ctx, b, p, exchange)
+	} else {
+		code = core.How(ctx, b, p, []string{c.Text})
+	}
 	answer = strings.TrimSpace(stdout.String())
 	noCommand := code == 1 && strings.Contains(stderr.String(), "Claude gave no command for that.")
 	switch {

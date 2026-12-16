@@ -85,6 +85,19 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 	return 0
 }
 
+// Revise answers exchange as How's Revise does, with the bare command on
+// stdout as when How is piped, and returns the exit code. exchange is the
+// task, then each command and refinement in turn. The eval runs its Revise
+// cases through it.
+func Revise(ctx context.Context, b Backend, p Process, exchange []string) int {
+	cmd, code := command(ctx, b, p, exchange)
+	if cmd == "" {
+		return code
+	}
+	fmt.Fprintln(p.Stdout, cmd)
+	return 0
+}
+
 // menu shows cmd and How's actions on stderr until one ends How, and returns
 // the exit code. exchange is what cmd answers: the task, then each earlier
 // command and refinement in turn.
