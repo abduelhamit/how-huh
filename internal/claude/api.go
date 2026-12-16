@@ -30,7 +30,7 @@ func NewAPI() *API {
 }
 
 func (a *API) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
-	msg, err := a.client.Messages.New(ctx, anthropic.MessageNewParams{
+	params := anthropic.MessageNewParams{
 		Model: a.model,
 		// Huh's explanations and How's commands take a few hundred tokens; the
 		// rest leaves room for the adaptive thinking that low effort may still do.
@@ -42,7 +42,15 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 			Effort: anthropic.OutputConfigEffortLow,
 			Format: anthropic.JSONOutputFormatParam{Schema: schema}, // dropped when schema is nil
 		},
-	})
+	}
+	msg, err := a.client.Messages.New(ctx, params)
+	// shortcut: matches the API's error text, as no error code marks it; switch
+	// to a code if the API adds one. An overridden older model rejects effort.
+	var ae *anthropic.Error
+	if errors.As(err, &ae) && ae.StatusCode == 400 && strings.Contains(ae.Message, "does not support the effort parameter") {
+		params.OutputConfig.Effort = ""
+		msg, err = a.client.Messages.New(ctx, params)
+	}
 	if err != nil {
 		return "", a.error(err)
 	}
