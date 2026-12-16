@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -42,15 +43,23 @@ func stubAPI(t *testing.T, replies ...reply) *[]map[string]any {
 	}))
 	t.Cleanup(srv.Close)
 
-	// Only a dummy key and the stub: keep a developer's own credentials out.
-	for _, k := range []string{"ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_PROFILE", "ANTHROPIC_FEDERATION_RULE_ID",
-		"ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE", "ANTHROPIC_IDENTITY_TOKEN", "HOWHUH_MODEL"} {
-		t.Setenv(k, "")
-	}
-	t.Setenv("ANTHROPIC_CONFIG_DIR", t.TempDir())
+	// Only a dummy key and the stub.
+	noCredentials(t)
 	t.Setenv("ANTHROPIC_API_KEY", "dummy")
 	t.Setenv("ANTHROPIC_BASE_URL", srv.URL)
 	return &reqs
+}
+
+// noCredentials keeps a developer's own credentials away from the SDK.
+func noCredentials(t *testing.T) {
+	t.Helper()
+	for _, k := range []string{"ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_BASE_URL", "ANTHROPIC_PROFILE",
+		"ANTHROPIC_FEDERATION_RULE_ID", "ANTHROPIC_ORGANIZATION_ID", "ANTHROPIC_IDENTITY_TOKEN_FILE",
+		"ANTHROPIC_IDENTITY_TOKEN", "HOWHUH_MODEL"} {
+		t.Setenv(k, "") // restores it after the test
+		os.Unsetenv(k)  // the SDK takes a set but empty ANTHROPIC_PROFILE as a profile name
+	}
+	t.Setenv("ANTHROPIC_CONFIG_DIR", t.TempDir())
 }
 
 const okReply = `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
