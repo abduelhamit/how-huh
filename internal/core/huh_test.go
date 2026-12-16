@@ -198,9 +198,15 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// runHuhAtPrompt runs bare Huh on a TTY stdin and types keys into its prompt,
-// pausing between them so a lone Esc isn't read as an escape sequence.
+// runHuhAtPrompt runs bare Huh on a TTY stdin and types keys into its prompt.
 func runHuhAtPrompt(t *testing.T, b *fakeBackend, keys ...string) result {
+	t.Helper()
+	return runAtPrompt(t, core.Huh, b, keys...)
+}
+
+// runAtPrompt runs bare How or Huh on a TTY stdin and types keys into its
+// prompt, pausing between them so a lone Esc isn't read as an escape sequence.
+func runAtPrompt(t *testing.T, run func(context.Context, core.Backend, core.Process, []string) int, b *fakeBackend, keys ...string) result {
 	t.Helper()
 	pr, pw := io.Pipe()
 	go func() {
@@ -211,7 +217,7 @@ func runHuhAtPrompt(t *testing.T, b *fakeBackend, keys ...string) result {
 	}()
 	t.Cleanup(func() { pw.Close() })
 	var out, errb bytes.Buffer
-	code := core.Huh(context.Background(), b, core.Process{
+	code := run(context.Background(), b, core.Process{
 		Stdin:    pr,
 		StdinTTY: true,
 		Stdout:   &out,

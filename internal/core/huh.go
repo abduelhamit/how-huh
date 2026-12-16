@@ -3,12 +3,7 @@ package core
 import (
 	"context"
 	_ "embed"
-	"errors"
 	"fmt"
-	"io"
-	"strings"
-
-	"charm.land/huh/v2"
 )
 
 // huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -34,39 +29,9 @@ Options:
 
 // Huh explains the command in args (or on stdin) and returns the exit code.
 func Huh(ctx context.Context, b Backend, p Process, args []string) int {
-	if len(args) == 1 {
-		switch args[0] {
-		case "--help":
-			fmt.Fprint(p.Stdout, huhUsage)
-			return 0
-		case "--version":
-			fmt.Fprintln(p.Stdout, "huh", Version())
-			return 0
-		}
-	}
-	cmd := strings.Join(args, " ")
-	switch {
-	case len(args) > 0:
-	case p.StdinTTY:
-		in, err := prompt(p, "Which command should I explain?")
-		if errors.Is(err, huh.ErrUserAborted) {
-			return 130
-		}
-		if err != nil {
-			return fail(p, "huh", &Error{What: "couldn't show the prompt.", Detail: err.Error()})
-		}
-		cmd = in
-	default:
-		in, err := io.ReadAll(p.Stdin)
-		if err != nil {
-			return fail(p, "huh", &Error{What: "couldn't read the command from stdin.", Detail: err.Error()})
-		}
-		cmd = string(in)
-	}
-	cmd = strings.TrimSpace(cmd)
+	cmd, code := input(p, "huh", huhUsage, "Which command should I explain?", args)
 	if cmd == "" {
-		fmt.Fprint(p.Stderr, huhUsage)
-		return 2
+		return code
 	}
 	answer, err := b.Ask(ctx, huhPrompt, userMessage(p, "command", cmd), nil)
 	if err != nil {

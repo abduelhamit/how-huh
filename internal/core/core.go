@@ -30,6 +30,7 @@ type Process struct {
 	Stdout, Stderr io.Writer
 	Env            []string // KEY=VALUE, as os.Environ returns it
 	OS             string   // the Context os line, from DetectOS
+	Tools          []string // How's installed tools, from InstalledTools
 }
 
 func (p Process) getenv(key string) string {
@@ -41,12 +42,13 @@ func (p Process) getenv(key string) string {
 	return ""
 }
 
-// userMessage builds the one user message both Routes send: the Context, then
-// the text wrapped in tag.
-func userMessage(p Process, tag, text string) string {
+// userMessage builds the one user message both Routes send: the Context, with
+// any extra lines, then the text wrapped in tag.
+func userMessage(p Process, tag, text string, extra ...string) string {
 	shell := p.getenv("SHELL")
 	shell = shell[strings.LastIndex(shell, "/")+1:]
-	return "<context>\nos: " + p.OS + "\nshell: " + shell + "\nanswer language: " + p.language() + "\n</context>\n" +
+	lines := append([]string{"os: " + p.OS, "shell: " + shell, "answer language: " + p.language()}, extra...)
+	return "<context>\n" + strings.Join(lines, "\n") + "\n</context>\n" +
 		"<" + tag + ">\n" + text + "\n</" + tag + ">"
 }
 
@@ -75,6 +77,16 @@ type Error struct {
 }
 
 func (e *Error) Error() string { return e.What + " " + e.Detail }
+
+// Refusal is a Backend's error when Claude declined to answer; Text is its
+// explanation, if any.
+type Refusal struct{ Text string }
+
+func (r *Refusal) Error() string { return strings.TrimSpace("Claude declined to answer. " + r.Text) }
+
+// ErrCutOff is a Backend's error when the answer hit max_tokens; Ask returns
+// the partial answer with it.
+var ErrCutOff = errors.New("the answer was cut off at max_tokens")
 
 // fail prints err in the three-line shape on stderr and returns exit code 1.
 func fail(p Process, prog string, err error) int {
@@ -105,6 +117,46 @@ func Version() string {
 		return bi.Main.Version
 	}
 	return "(devel)"
+}
+
+// input gets the text by the input rules How and Huh share, and answers
+// --help and --version. An empty text means exit with the code.
+func input(p Process, prog, usage, title string, args []string) (string, int) {
+	if len(args) == 1 {
+		switch args[0] {
+		case "--help":
+			fmt.Fprint(p.Stdout, usage)
+			return "", 0
+		case "--version":
+			fmt.Fprintln(p.Stdout, prog, Version())
+			return "", 0
+		}
+	}
+	text := strings.Join(args, " ")
+	switch {
+	case len(args) > 0:
+	case p.StdinTTY:
+		in, err := prompt(p, title)
+		if errors.Is(err, huh.ErrUserAborted) {
+			return "", 130
+		}
+		if err != nil {
+			return "", fail(p, prog, &Error{What: "couldn't show the prompt.", Detail: err.Error()})
+		}
+		text = in
+	default:
+		in, err := io.ReadAll(p.Stdin)
+		if err != nil {
+			return "", fail(p, prog, &Error{What: "couldn't read the input from stdin.", Detail: err.Error()})
+		}
+		text = string(in)
+	}
+	text = strings.TrimSpace(text)
+	if text == "" {
+		fmt.Fprint(p.Stderr, usage)
+		return "", 2
+	}
+	return text, 0
 }
 
 // prompt asks for one line on stderr. Esc and Ctrl-C give huh.ErrUserAborted.
