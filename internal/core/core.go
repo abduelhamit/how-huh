@@ -4,6 +4,8 @@ package core
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"io"
 	"strings"
 )
@@ -56,4 +58,30 @@ func (p Process) language() string {
 		}
 	}
 	return "en"
+}
+
+// Error is a failure as the user sees it: what failed, the underlying error
+// verbatim, and the next step. Backends return it so line 1 can name the Route.
+type Error struct {
+	What   string // line 1, after the "how:" or "huh:" prefix
+	Detail string // line 2, indented; may be empty
+	Next   string // line 3; may be empty
+}
+
+func (e *Error) Error() string { return e.What + " " + e.Detail }
+
+// fail prints err in the three-line shape on stderr and returns exit code 1.
+func fail(p Process, prog string, err error) int {
+	var e *Error
+	if !errors.As(err, &e) {
+		e = &Error{What: "couldn't get an answer from Claude.", Detail: err.Error()}
+	}
+	fmt.Fprintf(p.Stderr, "%s: %s\n", prog, e.What)
+	if e.Detail != "" {
+		fmt.Fprintf(p.Stderr, "  %s\n", strings.ReplaceAll(e.Detail, "\n", "\n  "))
+	}
+	if e.Next != "" {
+		fmt.Fprintln(p.Stderr, e.Next)
+	}
+	return 1
 }

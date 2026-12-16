@@ -106,3 +106,70 @@ func TestContextFollowsTheEnv(t *testing.T) {
 		})
 	}
 }
+
+func TestPipedStdinIsReadAndTrimmed(t *testing.T) {
+	r := runHuh(t, &fakeBackend{answer: "x"}, zshEnglish, "\n  for f in *; do\n  echo $f\ndone \n\n")
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	if want := "<command>\nfor f in *; do\n  echo $f\ndone\n</command>"; !strings.HasSuffix(r.calls[0].user, want) {
+		t.Errorf("user message:\n%s\nwant suffix:\n%s", r.calls[0].user, want)
+	}
+}
+
+func TestEmptyInputPrintsUsageAndExits2(t *testing.T) {
+	tests := []struct {
+		name  string
+		stdin string
+		args  []string
+	}{
+		{"empty stdin", "", nil},
+		{"whitespace stdin", " \n\t\n", nil},
+		{"empty argument", "ls", []string{""}},
+		{"whitespace arguments", "ls", []string{" ", "\t"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runHuh(t, &fakeBackend{answer: "x"}, zshEnglish, tt.stdin, tt.args...)
+			if r.code != 2 {
+				t.Errorf("exit %d, want 2", r.code)
+			}
+			if !strings.Contains(r.stderr, "Usage: huh") {
+				t.Errorf("stderr = %q, want usage", r.stderr)
+			}
+			if r.stdout != "" {
+				t.Errorf("stdout = %q, want nothing", r.stdout)
+			}
+			if len(r.calls) != 0 {
+				t.Errorf("%d Backend calls, want 0", len(r.calls))
+			}
+		})
+	}
+}
+
+func TestBackendErrorPrintsThreeLinesAndExits1(t *testing.T) {
+	b := &fakeBackend{err: &core.Error{
+		What:   "couldn't get an answer from the Anthropic API.",
+		Detail: "anthropic: 401 invalid x-api-key\nsecond line",
+		Next:   "Check your key.",
+	}}
+	r := runHuh(t, b, zshEnglish, "", "ls")
+	if r.code != 1 {
+		t.Errorf("exit %d, want 1", r.code)
+	}
+	want := "huh: couldn't get an answer from the Anthropic API.\n  anthropic: 401 invalid x-api-key\n  second line\nCheck your key.\n"
+	if r.stderr != want {
+		t.Errorf("stderr:\n%s\nwant:\n%s", r.stderr, want)
+	}
+	if r.stdout != "" {
+		t.Errorf("stdout = %q, want nothing", r.stdout)
+	}
+}
+
+func TestErrorWithoutNextStepPrintsTwoLines(t *testing.T) {
+	b := &fakeBackend{err: &core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: "overloaded"}}
+	r := runHuh(t, b, zshEnglish, "", "ls")
+	if want := "huh: couldn't get an answer from the Anthropic API.\n  overloaded\n"; r.stderr != want {
+		t.Errorf("stderr:\n%s\nwant:\n%s", r.stderr, want)
+	}
+}
