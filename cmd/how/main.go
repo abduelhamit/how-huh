@@ -22,6 +22,7 @@ func main() {
 		Env:       os.Environ(),
 		OS:        core.DetectOS(),
 		Tools:     core.InstalledTools(),
+		Parent:    core.ParentProcess(),
 		Dark:      core.DarkBackground,
 	}, os.Args[1:]))
 }

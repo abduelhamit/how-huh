@@ -34,6 +34,7 @@ type Process struct {
 	Env                            []string // KEY=VALUE, as os.Environ returns it
 	OS                             string   // the Context os line, from DetectOS
 	Tools                          []string // How's installed tools, from InstalledTools
+	Parent                         string   // the parent process's executable, from ParentProcess
 	// Dark reports whether the terminal behind a stream has a dark
 	// background; DarkBackground asks the terminal. Nil means dark.
 	Dark func(io.Writer) bool

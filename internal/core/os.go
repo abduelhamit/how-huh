@@ -1,9 +1,11 @@
 package core
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
@@ -37,4 +39,15 @@ func linuxOS(release []byte) string {
 		return "Linux"
 	}
 	return strings.TrimSpace(name+" "+version) + " (Linux)"
+}
+
+// ParentProcess returns the parent process's executable as a path, or as a
+// name such as "-zsh" for a login shell; "" when it can't tell.
+func ParentProcess() string {
+	ppid := os.Getppid()
+	if exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", ppid)); err == nil { // Linux
+		return exe
+	}
+	out, _ := exec.Command("ps", "-o", "comm=", "-p", strconv.Itoa(ppid)).Output()
+	return strings.TrimSpace(string(out))
 }
