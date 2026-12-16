@@ -3,6 +3,7 @@ package claude
 
 import (
 	"context"
+	"errors"
 	"os"
 	"strings"
 
@@ -14,17 +15,18 @@ import (
 // API is the API Route: the SDK's default credential chain, never a
 // credential of our own.
 type API struct {
-	client anthropic.Client
-	model  anthropic.Model
+	client   anthropic.Client
+	model    anthropic.Model
+	override string // HOWHUH_MODEL, named in the model-not-found hint
 }
 
 // NewAPI builds the API Route with Haiku, or HOWHUH_MODEL verbatim.
 func NewAPI() *API {
-	model := anthropic.ModelClaudeHaiku5_5
-	if m := os.Getenv("HOWHUH_MODEL"); m != "" {
-		model = anthropic.Model(m)
+	a := &API{client: anthropic.NewClient(), model: anthropic.ModelClaudeHaiku5_5, override: os.Getenv("HOWHUH_MODEL")}
+	if a.override != "" {
+		a.model = anthropic.Model(a.override)
 	}
-	return &API{client: anthropic.NewClient(), model: model}
+	return a
 }
 
 func (a *API) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
@@ -42,7 +44,7 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 		},
 	})
 	if err != nil {
-		return "", &core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: err.Error()}
+		return "", a.error(err)
 	}
 	var text strings.Builder
 	for _, b := range msg.Content {
@@ -51,4 +53,24 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 		}
 	}
 	return text.String(), nil
+}
+
+// error maps an SDK error to what the user sees: the API's own message, and
+// for an unknown model a pointer to HOWHUH_MODEL.
+func (a *API) error(err error) *core.Error {
+	e := &core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: err.Error()}
+	var ae *anthropic.Error
+	if !errors.As(err, &ae) {
+		return e // network and other non-HTTP errors
+	}
+	if ae.Message != "" { // a gateway's non-JSON reply has none
+		e.Detail = ae.Message
+	}
+	if ae.StatusCode == 404 && ae.Type() == anthropic.ErrorTypeNotFoundError {
+		e.Next = "Set HOWHUH_MODEL to a model your account or gateway allows."
+		if a.override != "" {
+			e.Next = "HOWHUH_MODEL is `" + a.override + "`; unset it or pick a model your credential can use."
+		}
+	}
+	return e
 }

@@ -98,18 +98,64 @@ func TestHOWHUH_MODELOverridesTheModelVerbatim(t *testing.T) {
 	}
 }
 
-func TestAPIRouteErrorNamesTheAnthropicAPI(t *testing.T) {
-	stubAPI(t, 401, `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_1"}`)
+func TestOtherAPIErrorsShowTheMessageWithNoNextStep(t *testing.T) {
+	tests := []struct {
+		name, body, detail string
+		exact              bool
+	}{
+		{"bad key", `{"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_1"}`,
+			"invalid x-api-key", true},
+		// A gateway's non-JSON reply has no message; the SDK's own text keeps the cause.
+		{"gateway page", `<html>Unauthorized</html>`, "<html>Unauthorized</html>", false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stubAPI(t, 401, tt.body)
+			t.Setenv("HOWHUH_MODEL", "nope")
 
-	_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
-	var e *core.Error
-	if !errors.As(err, &e) {
-		t.Fatalf("err = %v (%T), want *core.Error", err, err)
+			_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
+			var e *core.Error
+			if !errors.As(err, &e) {
+				t.Fatalf("err = %v (%T), want *core.Error", err, err)
+			}
+			if e.What != "couldn't get an answer from the Anthropic API." {
+				t.Errorf("What = %q", e.What)
+			}
+			if tt.exact && e.Detail != tt.detail || !strings.Contains(e.Detail, tt.detail) {
+				t.Errorf("Detail = %q, want %q", e.Detail, tt.detail)
+			}
+			if e.Next != "" {
+				t.Errorf("Next = %q, want none", e.Next)
+			}
+		})
 	}
-	if e.What != "couldn't get an answer from the Anthropic API." {
-		t.Errorf("What = %q", e.What)
+}
+
+const notFound = `{"type":"error","error":{"type":"not_found_error","message":"model: nope"},"request_id":"req_1"}`
+
+func TestModelNotFoundSuggestsHOWHUH_MODEL(t *testing.T) {
+	tests := []struct {
+		name, model, next string
+	}{
+		{"unset", "", "Set HOWHUH_MODEL to a model your account or gateway allows."},
+		{"set", "nope", "HOWHUH_MODEL is `nope`; unset it or pick a model your credential can use."},
+		// Set to the default still names the setting the user chose.
+		{"set to Haiku", "claude-haiku-5-5", "HOWHUH_MODEL is `claude-haiku-5-5`; unset it or pick a model your credential can use."},
 	}
-	if !strings.Contains(e.Detail, "invalid x-api-key") {
-		t.Errorf("Detail = %q, want the SDK message", e.Detail)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stubAPI(t, 404, notFound)
+			t.Setenv("HOWHUH_MODEL", tt.model)
+
+			_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
+			var e *core.Error
+			if !errors.As(err, &e) {
+				t.Fatalf("err = %v (%T), want *core.Error", err, err)
+			}
+			want := core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: "model: nope", Next: tt.next}
+			if *e != want {
+				t.Errorf("err = %+v\nwant  %+v", *e, want)
+			}
+		})
 	}
 }
