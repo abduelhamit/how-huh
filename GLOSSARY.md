@@ -27,3 +27,7 @@ _Avoid_: direct path
 **Claude Code Route**:
 The **Route** that hands the request to the user's own installed, logged-in Claude Code.
 _Avoid_: delegation, subscription login
+
+**Context**:
+The facts about the user's machine that **How** and **Huh** send to a **Backend** alongside the user's text.
+_Avoid_: environment, metadata
