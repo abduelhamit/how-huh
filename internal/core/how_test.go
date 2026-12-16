@@ -111,7 +111,7 @@ func TestNoCommandSaysSoAndExits1(t *testing.T) {
 }
 
 func TestBareHowOnATTYAsksForTheTask(t *testing.T) {
-	r := run(t, core.How, &fakeBackend{answer: `{"command":"date -u"}`}, onATTY, nil, "utc time", "\r")
+	r := run(t, core.How, &fakeBackend{answer: `{"command":"date -u"}`}, onATTY, nil, "utc time\r")
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
 	}

@@ -53,8 +53,7 @@ func parentIs(parent string) func() string { return func() string { return paren
 func copyAs(t *testing.T, parent string, env []string, keys ...string) result {
 	t.Helper()
 	p := core.Process{StdinTTY: true, StdoutTTY: true, Env: env, Parent: parentIs(parent)}
-	// The pause ("") lets the slower Copy end before the offer's keys come.
-	return run(t, core.How, &fakeBackend{answer: `{"command":"ls -lS"}`}, p, []string{"list files by size"}, append([]string{pickCopy, ""}, keys...)...)
+	return run(t, core.How, &fakeBackend{answer: `{"command":"ls -lS"}`}, p, []string{"list files by size"}, append([]string{pickCopy}, keys...)...)
 }
 
 func offered(dir string) bool {
@@ -125,7 +124,7 @@ func TestTheWrapperOfferIsSkippedAndComesBackOnALaterRun(t *testing.T) {
 			env := append([]string{"HOME=" + h}, tt.env...)
 			p := core.Process{StdinTTY: true, StdoutTTY: tt.stdoutTTY, Env: env, Parent: parentIs(tt.parent)}
 			// "n" answers an offer made by mistake, so the test fails rather than hangs.
-			r := run(t, core.How, tt.b, p, []string{"list files by size"}, append(tt.keys, "", "n\r")...)
+			r := run(t, core.How, tt.b, p, []string{"list files by size"}, append(tt.keys, "n\r")...)
 			if strings.Contains(r.stderr, offer) || offered(filepath.Join(h, ".local", "state")) {
 				t.Fatalf("offered, or the marker was written; stderr:\n%s", ansi.Strip(r.stderr))
 			}
@@ -238,7 +237,7 @@ func TestTheWrapperOfferFollowsRunItWhateverTheCommandsExitCode(t *testing.T) {
 	h := home(t)
 	p := core.Process{StdinTTY: true, StdoutTTY: true, Env: []string{"HOME=" + h, "SHELL=/bin/sh"}, Parent: parentIs("zsh")}
 	// The answer succeeded, though the command failed.
-	r := run(t, core.How, &fakeBackend{answer: `{"command":"exit 3"}`}, p, []string{"fail"}, pickRun, "", "n\r")
+	r := run(t, core.How, &fakeBackend{answer: `{"command":"exit 3"}`}, p, []string{"fail"}, pickRun, "n\r")
 	if r.code != 3 || !strings.Contains(r.stderr, offer) {
 		t.Errorf("exit %d, stderr:\n%s\nwant 3 and the offer", r.code, ansi.Strip(r.stderr))
 	}

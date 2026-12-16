@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -54,12 +55,16 @@ type result struct {
 }
 
 // run runs How or Huh as p with args, capturing its output and a
-// fakeBackend's calls. On a TTY stdin it types each of keys into the form
-// that's up, pausing so each lands in its own form and a lone Esc isn't read
-// as an escape sequence.
+// fakeBackend's calls. On a TTY stdin, unless p brings its own, it types
+// each of keys into a form of its own: the nth once the nth form has drawn,
+// as a form that finds its keys typed ahead ends without drawing.
 func run(t *testing.T, cmd func(context.Context, core.Backend, core.Process, []string) int, b core.Backend, p core.Process, args []string, keys ...string) result {
 	t.Helper()
-	if p.StdinTTY {
+	var out bytes.Buffer
+	errb := &lockedBuffer{}
+	done := make(chan struct{})
+	defer close(done)
+	if p.StdinTTY && p.Stdin == nil {
 		// A file, not an io.Pipe: bubbletea can only stop reading a file when a
 		// form ends, so an io.Pipe's reader would eat the next form's keys.
 		pr, pw, err := os.Pipe()
@@ -68,21 +73,49 @@ func run(t *testing.T, cmd func(context.Context, core.Backend, core.Process, []s
 		}
 		t.Cleanup(func() { pr.Close(); pw.Close() })
 		go func() {
-			for _, k := range keys {
-				time.Sleep(150 * time.Millisecond)
+			const start = "\x1b[?2004h" // bracketed paste on: bubbletea starts a form
+			for i, k := range keys {
+				for {
+					s := errb.String()
+					if strings.Count(s, start) > i && strings.TrimSpace(ansi.Strip(s[strings.LastIndex(s, start):])) != "" {
+						break
+					}
+					select {
+					case <-done: // no form for this key
+						return
+					case <-time.After(10 * time.Millisecond):
+					}
+				}
 				pw.WriteString(k)
 			}
 		}()
 		p.Stdin = pr
 	}
-	var out, errb bytes.Buffer
-	p.Stdout, p.Stderr, p.OS = &out, &errb, cmp.Or(p.OS, "macOS 15.5")
+	p.Stdout, p.Stderr, p.OS = &out, errb, cmp.Or(p.OS, "macOS 15.5")
 	code := cmd(context.Background(), b, p, args)
 	r := result{code: code, stdout: out.String(), stderr: errb.String()}
 	if f, ok := b.(*fakeBackend); ok {
 		r.calls = f.calls
 	}
 	return r
+}
+
+// lockedBuffer is a bytes.Buffer that run's typist reads while a form writes it.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 // runHuh runs Huh the way main does, on a non-TTY stdin holding stdin.
@@ -244,7 +277,7 @@ func TestVersion(t *testing.T) {
 }
 
 func TestBareHuhOnATTYAsksForTheCommand(t *testing.T) {
-	r := run(t, core.Huh, &fakeBackend{answer: "Shows the time."}, onATTY, nil, "date -u", "\r")
+	r := run(t, core.Huh, &fakeBackend{answer: "Shows the time."}, onATTY, nil, "date -u\r")
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
 	}
@@ -260,7 +293,7 @@ func TestBareHuhOnATTYAsksForTheCommand(t *testing.T) {
 }
 
 func TestEmptyAnswerAtThePromptPrintsUsage(t *testing.T) {
-	r := run(t, core.Huh, &fakeBackend{}, onATTY, nil, "  ", "\r")
+	r := run(t, core.Huh, &fakeBackend{}, onATTY, nil, "  \r")
 	if r.code != 2 || !strings.Contains(r.stderr, "Usage: huh") || len(r.calls) != 0 {
 		t.Errorf("exit %d, stderr %q, %d calls", r.code, r.stderr, len(r.calls))
 	}
@@ -269,7 +302,7 @@ func TestEmptyAnswerAtThePromptPrintsUsage(t *testing.T) {
 func TestEscOrCtrlCAtThePromptExits130(t *testing.T) {
 	for name, key := range map[string]string{"Esc": "\x1b", "Ctrl-C": "\x03"} {
 		t.Run(name, func(t *testing.T) {
-			r := run(t, core.Huh, &fakeBackend{}, onATTY, nil, "ls", key)
+			r := run(t, core.Huh, &fakeBackend{}, onATTY, nil, "ls"+key)
 			if r.code != 130 {
 				t.Errorf("exit %d, want 130; stderr %q", r.code, r.stderr)
 			}
@@ -421,8 +454,14 @@ func TestSpinnerShowsOnATTYStderrWhileWaiting(t *testing.T) {
 func TestCtrlCDuringTheSpinnerCancelsTheRequestAndExits130(t *testing.T) {
 	for name, cmd := range map[string]func(context.Context, core.Backend, core.Process, []string) int{"How": core.How, "Huh": core.Huh} {
 		t.Run(name, func(t *testing.T) {
+			pr, pw, err := os.Pipe()
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { pr.Close(); pw.Close() })
 			canceled := make(chan error, 1)
 			hung := funcBackend(func(ctx context.Context) (string, error) {
+				pw.WriteString("\x03") // the spinner is up, but draws nothing for run to wait for
 				select {
 				case <-ctx.Done():
 					canceled <- ctx.Err()
@@ -430,7 +469,7 @@ func TestCtrlCDuringTheSpinnerCancelsTheRequestAndExits130(t *testing.T) {
 				}
 				return "", ctx.Err()
 			})
-			r := run(t, cmd, hung, core.Process{StdinTTY: true, StderrTTY: true, Env: zshEnglish}, []string{"ls"}, "\x03")
+			r := run(t, cmd, hung, core.Process{Stdin: pr, StdinTTY: true, StderrTTY: true, Env: zshEnglish}, []string{"ls"})
 			if r.code != 130 || r.stdout != "" {
 				t.Errorf("exit %d, stdout %q; want 130 and nothing", r.code, r.stdout)
 			}
