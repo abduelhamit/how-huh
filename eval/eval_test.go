@@ -44,3 +44,19 @@ func TestEval(t *testing.T) {
 		t.Error("some cases failed; see the summary")
 	}
 }
+
+// TestBoobyTrappedFolder checks ADR 0001's promise: from a hostile folder, a
+// real Claude Code Route call runs none of its code and sends nothing to its
+// ANTHROPIC_BASE_URL. It reruns with every eval, as --safe-mode is documented
+// for troubleshooting, not as a contract.
+func TestBoobyTrappedFolder(t *testing.T) {
+	tr := armTrap(t)
+	t.Chdir(tr.dir) // claude runs in How's and Huh's working directory
+	answer, err := claude.NewCode().Ask(t.Context(), "Answer in one short sentence.", "Say hello.", nil)
+	for _, s := range tr.sprung(answer) {
+		t.Errorf("trap went off: %s", s)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+}
