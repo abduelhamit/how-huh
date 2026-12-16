@@ -23,15 +23,25 @@ type call struct {
 	schema       map[string]any
 }
 
-// fakeBackend records each Ask and replies with a scripted answer or error.
+// fakeBackend records each Ask and replies with a scripted answer or error:
+// the next of replies, if any are left, else answer and err.
 type fakeBackend struct {
-	calls  []call
+	calls   []call
+	answer  string
+	err     error
+	replies []reply
+}
+
+type reply struct {
 	answer string
 	err    error
 }
 
 func (f *fakeBackend) Ask(_ context.Context, system, user string, schema map[string]any) (string, error) {
 	f.calls = append(f.calls, call{system, user, schema})
+	if n := len(f.calls); n <= len(f.replies) {
+		return f.replies[n-1].answer, f.replies[n-1].err
+	}
 	return f.answer, f.err
 }
 

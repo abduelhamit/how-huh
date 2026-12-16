@@ -161,3 +161,50 @@ func TestCopyWithoutAClipboardToolSaysSoAndReturnsToTheMenu(t *testing.T) {
 		t.Errorf("stderr lacks the error and the command again:\n%s", ansi.Strip(r.stderr))
 	}
 }
+
+func TestReviseSendsTheWholeExchangeAndShowsTheNewCommand(t *testing.T) {
+	b := &fakeBackend{replies: []reply{
+		{answer: `{"command":"ls -lS"}`},
+		{answer: `{"command":"ls -lhS | head -n 6"}`},
+		{answer: `{"command":"ls -lhSA | head -n 6"}`},
+	}}
+	r := runMenu(t, b, zshEnglish, pickRevise, "only the 5 biggest\r", pickRevise, "include hidden files\r", pickCancel)
+	if r.code != 130 || len(r.calls) != 3 {
+		t.Fatalf("exit %d, %d calls; want 130 and 3; stderr:\n%s", r.code, len(r.calls), ansi.Strip(r.stderr))
+	}
+	want := "<context>\nos: macOS 15.5\nshell: zsh\nanswer language: en\ninstalled tools: none\n</context>\n<exchange>\n" +
+		"<task>\nlist files by size\n</task>\n" +
+		"<command>\nls -lS\n</command>\n" +
+		"<refinement>\nonly the 5 biggest\n</refinement>\n" +
+		"<command>\nls -lhS | head -n 6\n</command>\n" +
+		"<refinement>\ninclude hidden files\n</refinement>\n" +
+		"</exchange>"
+	if r.calls[2].user != want {
+		t.Errorf("user message:\n%s\nwant:\n%s", r.calls[2].user, want)
+	}
+	if r.calls[2].system != r.calls[0].system || r.calls[2].schema == nil {
+		t.Errorf("Revise isn't asked like the first request")
+	}
+	stderr := ansi.Strip(r.stderr)
+	if !strings.Contains(stderr, "What should change?") || !strings.Contains(stderr, "ls -lhSA | head -n 6\n") {
+		t.Errorf("stderr lacks the question or the new command:\n%s", stderr)
+	}
+}
+
+func TestAFailedReviseShowsTheErrorAndKeepsTheLastGoodCommand(t *testing.T) {
+	b := &fakeBackend{replies: []reply{
+		{answer: `{"command":"ls -lS"}`},
+		{err: &core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: "overloaded"}},
+		{answer: `{"command":"ls -lhS"}`},
+	}}
+	r := runMenu(t, b, zshEnglish, pickRevise, "smaller\r", pickRevise, "human-readable\r", pickCancel)
+	if r.code != 130 || len(r.calls) != 3 {
+		t.Fatalf("exit %d, %d calls; want 130 and 3; stderr:\n%s", r.code, len(r.calls), ansi.Strip(r.stderr))
+	}
+	if want := "how: couldn't get an answer from the Anthropic API.\n  overloaded\nls -lS\n"; !strings.Contains(ansi.Strip(r.stderr), want) {
+		t.Errorf("stderr lacks the error and then the last good command:\n%s", ansi.Strip(r.stderr))
+	}
+	if want := "<task>\nlist files by size\n</task>\n<command>\nls -lS\n</command>\n<refinement>\nhuman-readable\n</refinement>\n</exchange>"; !strings.HasSuffix(r.calls[2].user, want) {
+		t.Errorf("the failed refinement stayed in the exchange:\n%s", r.calls[2].user)
+	}
+}

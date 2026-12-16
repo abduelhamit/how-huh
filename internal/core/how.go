@@ -115,6 +115,20 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 			}
 			say(p, lipgloss.NewStyle().Faint(true), "Copied to the clipboard.")
 			return 0 // like Run it, Copy is the end: How has done its job
+		case "revise":
+			more, err := prompt(p, "What should change?")
+			more = strings.TrimSpace(more)
+			if err != nil || more == "" { // Esc, Ctrl-C or nothing: back to the menu
+				continue
+			}
+			next := append(slices.Clip(exchange), cmd, more)
+			revised, code := command(ctx, b, p, next)
+			if code == 130 {
+				return 130
+			}
+			if revised != "" { // else the error is shown; keep the last good command
+				exchange, cmd = next, revised
+			}
 		case "cancel":
 			return 130
 		}
@@ -185,7 +199,15 @@ func command(ctx context.Context, b Backend, p Process, exchange []string) (stri
 		// read as "not checked".
 		tools = "none"
 	}
-	answer, err := ask(ctx, b, p, howSystem, userMessage(p, "task", exchange[0], "installed tools: "+tools), commandSchema)
+	tag, text := "task", exchange[0]
+	if len(exchange) > 1 { // a Revise
+		turns := []string{tagged("task", exchange[0])}
+		for i, turn := range exchange[1:] {
+			turns = append(turns, tagged([...]string{"command", "refinement"}[i%2], turn))
+		}
+		tag, text = "exchange", strings.Join(turns, "\n")
+	}
+	answer, err := ask(ctx, b, p, howSystem, userMessage(p, tag, text, "installed tools: "+tools), commandSchema)
 	var reply struct{ Command string }
 	var refusal *Refusal
 	detail := "" // the model's text, if any

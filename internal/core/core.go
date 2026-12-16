@@ -54,8 +54,12 @@ func userMessage(p Process, tag, text string, extra ...string) string {
 	shell := p.getenv("SHELL")
 	shell = shell[strings.LastIndex(shell, "/")+1:]
 	lines := append([]string{"os: " + p.OS, "shell: " + shell, "answer language: " + p.language()}, extra...)
-	return "<context>\n" + strings.Join(lines, "\n") + "\n</context>\n" +
-		"<" + tag + ">\n" + text + "\n</" + tag + ">"
+	return tagged("context", strings.Join(lines, "\n")) + "\n" + tagged(tag, text)
+}
+
+// tagged wraps text in tag, each on its own line.
+func tagged(tag, text string) string {
+	return "<" + tag + ">\n" + text + "\n</" + tag + ">"
 }
 
 // language is the language part of the first non-empty locale variable
