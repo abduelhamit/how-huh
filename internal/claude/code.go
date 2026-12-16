@@ -45,6 +45,8 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 		}
 		args = append(args, "--json-schema", string(js))
 	}
+	// No "--" before it: it always starts with <context>, so it can't read as
+	// a flag, and ADR 0001 fixes the exact argv.
 	args = append(args, user)
 	cmd := exec.CommandContext(ctx, "claude", args...)
 	cmd.Env = env() // Stdin stays nil, so claude -p doesn't wait for it
