@@ -6,11 +6,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
+	"syscall"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // howPrompt is how.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -101,10 +105,39 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 			return fail(p, "how", &Error{What: "couldn't show the menu.", Detail: err.Error()})
 		}
 		switch choice {
+		case "run":
+			return run(p, cmd)
 		case "cancel":
 			return 130
 		}
 	}
+}
+
+// run runs cmd in a child $SHELL -c with How's stdio and reports its exit
+// code. How then ends with that code, as the command would have, and doesn't
+// return to the menu: the command's output is the answer.
+func run(p Process, cmd string) int {
+	shell := p.getenv("SHELL")
+	if shell == "" {
+		shell = "/bin/sh"
+	}
+	c := exec.Command(shell, "-c", cmd)
+	c.Stdin, c.Stdout, c.Stderr, c.Env = p.Stdin, p.Stdout, p.Stderr, p.Env
+	// Ctrl-C belongs to the command: How waits to report how it ended. Caught,
+	// not ignored, as the child would inherit an ignored SIGINT.
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, os.Interrupt)
+	defer signal.Stop(sig)
+	err := c.Run()
+	if _, exited := err.(*exec.ExitError); err != nil && !exited {
+		return fail(p, "how", &Error{What: "couldn't run the command.", Detail: err.Error()})
+	}
+	code := c.ProcessState.ExitCode()
+	if ws, ok := c.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
+		code = 128 + int(ws.Signal()) // as shells report it
+	}
+	say(p, lipgloss.NewStyle().Faint(true), fmt.Sprintf("Exit code %d.", code))
+	return code
 }
 
 // command asks for How's command for exchange: the task, then each command

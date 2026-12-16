@@ -129,6 +129,15 @@ func styled(p Process, w io.Writer, tty bool) (io.Writer, bool) {
 	return &colorprofile.Writer{Forward: w, Profile: colorprofile.Env(p.Env)}, true
 }
 
+// say prints s on stderr, in st when styled.
+func say(p Process, st lipgloss.Style, s string) {
+	w, color := styled(p, p.Stderr, p.StderrTTY)
+	if color {
+		s = st.Render(s)
+	}
+	fmt.Fprintln(w, s)
+}
+
 // fail prints err in the three-line shape on stderr and returns exit code 1.
 // On a TTY without NO_COLOR the prefix is bold red, line 2 dim and the
 // `backticked` commands bold.

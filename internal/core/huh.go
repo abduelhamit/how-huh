@@ -4,7 +4,6 @@ import (
 	"context"
 	_ "embed"
 	"errors"
-	"fmt"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -57,12 +56,7 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 		return fail(p, "huh", &Error{What: "couldn't render the explanation.", Detail: err.Error()})
 	}
 	if cutOff {
-		w, color := styled(p, p.Stderr, p.StderrTTY)
-		note := "(explanation cut off)"
-		if color {
-			note = lipgloss.NewStyle().Faint(true).Render(note)
-		}
-		fmt.Fprintln(w, note)
+		say(p, lipgloss.NewStyle().Faint(true), "(explanation cut off)")
 		return 1
 	}
 	return 0

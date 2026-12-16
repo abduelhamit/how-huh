@@ -110,3 +110,17 @@ func TestCtrlCWhileHowWaitsCancelsTheRequestAndExits130(t *testing.T) {
 		t.Errorf("exit %d, stdout %q after %v; want 130 and nothing, at once", code, out.String(), time.Since(start))
 	}
 }
+
+func TestRunItRunsTheCommandInAChildShellAndEndsWithItsExitCode(t *testing.T) {
+	env := []string{"SHELL=/bin/bash", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
+	r := runMenu(t, &fakeBackend{answer: `{"command":"echo \"ran in $0\"; echo oops >&2; exit 3"}`}, env, pickRun)
+	if r.code != 3 {
+		t.Errorf("exit %d, want the command's 3", r.code)
+	}
+	if r.stdout != "ran in /bin/bash\n" {
+		t.Errorf("stdout = %q, want the command's output from $SHELL", r.stdout)
+	}
+	if !strings.Contains(r.stderr, "oops\n") || !strings.HasSuffix(r.stderr, "Exit code 3.\n") {
+		t.Errorf("stderr lacks the command's stderr or its exit code:\n%q", r.stderr)
+	}
+}
