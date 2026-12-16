@@ -19,6 +19,12 @@ jobs:
       - uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
+      # For the Shell wrapper tests, which fail in CI without them. macOS's
+      # own /bin/bash 3.2 covers "bash < 4.4 defines nothing".
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y tmux zsh fish
+      - if: runner.os == 'macOS'
+        run: brew install tmux fish bash
       - run: go vet ./...
       - run: go vet -tags eval ./... # compiles the eval without running it
       - run: go test ./...
