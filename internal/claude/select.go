@@ -33,6 +33,8 @@ func New() core.Backend {
 // noCredential tries a request that never leaves the process. The SDK only
 // raises its no-credentials error at request time, and retries it for about
 // 1.4 s, so a real request would delay every Claude Code Route answer.
+// The SDK skips that check once a client has more than one middleware, so
+// adding any option.WithMiddleware breaks Route selection.
 func (a *API) noCredential() bool {
 	_, err := a.client.Messages.New(context.Background(), anthropic.MessageNewParams{},
 		option.WithHTTPClient(offline{}), option.WithMaxRetries(0))
