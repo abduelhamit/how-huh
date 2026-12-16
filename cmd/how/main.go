@@ -12,7 +12,7 @@ import (
 )
 
 func main() {
-	os.Exit(core.How(context.Background(), claude.NewAPI(), core.Process{
+	os.Exit(core.How(context.Background(), claude.New(), core.Process{
 		Stdin:     os.Stdin,
 		StdinTTY:  term.IsTerminal(os.Stdin.Fd()),
 		Stdout:    os.Stdout,
