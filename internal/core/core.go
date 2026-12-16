@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime/debug"
 	"strings"
 )
 
@@ -84,4 +85,19 @@ func fail(p Process, prog string, err error) int {
 		fmt.Fprintln(p.Stderr, e.Next)
 	}
 	return 1
+}
+
+// version is set by release builds without git metadata:
+// -ldflags "-X github.com/abduelhamit/how-huh/internal/core.version=v0.1.0"
+var version string
+
+// Version is the one version both binaries share.
+func Version() string {
+	if version != "" {
+		return version
+	}
+	if bi, ok := debug.ReadBuildInfo(); ok {
+		return bi.Main.Version
+	}
+	return "(devel)"
 }

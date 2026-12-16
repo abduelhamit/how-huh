@@ -173,3 +173,25 @@ func TestErrorWithoutNextStepPrintsTwoLines(t *testing.T) {
 		t.Errorf("stderr:\n%s\nwant:\n%s", r.stderr, want)
 	}
 }
+
+func TestHelpShowsSingleQuotedExamplesAndBareUse(t *testing.T) {
+	r := runHuh(t, &fakeBackend{}, zshEnglish, "", "--help")
+	if r.code != 0 {
+		t.Errorf("exit %d, want 0", r.code)
+	}
+	for _, want := range []string{"huh 'find . -name \"*.log\" | xargs rm'", "Run huh bare"} {
+		if !strings.Contains(r.stdout, want) {
+			t.Errorf("help lacks %q:\n%s", want, r.stdout)
+		}
+	}
+	if len(r.calls) != 0 {
+		t.Errorf("%d Backend calls, want 0", len(r.calls))
+	}
+}
+
+func TestVersion(t *testing.T) {
+	r := runHuh(t, &fakeBackend{}, zshEnglish, "", "--version")
+	if r.code != 0 || !strings.HasPrefix(r.stdout, "huh ") || len(r.calls) != 0 {
+		t.Errorf("exit %d, stdout %q, %d calls", r.code, r.stdout, len(r.calls))
+	}
+}

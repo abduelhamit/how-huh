@@ -31,6 +31,16 @@ Options:
 
 // Huh explains the command in args (or on stdin) and returns the exit code.
 func Huh(ctx context.Context, b Backend, p Process, args []string) int {
+	if len(args) == 1 {
+		switch args[0] {
+		case "--help":
+			fmt.Fprint(p.Stdout, huhUsage)
+			return 0
+		case "--version":
+			fmt.Fprintln(p.Stdout, "huh", Version())
+			return 0
+		}
+	}
 	cmd := strings.Join(args, " ")
 	if len(args) == 0 {
 		in, err := io.ReadAll(p.Stdin)
