@@ -1,0 +1,22 @@
+# how-huh shell wrapper for bash 4.4 or later (for ${PS1@P}); older bash gets
+# none, and How offers Run it instead of Put on prompt.
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
+  how() {
+    if [[ ! -t 1 ]]; then # piped or captured: How prints the bare command itself
+      command how "$@"
+      return
+    fi
+    local cmd code
+    cmd=$(HOWHUH_WRAPPER=bash command how "$@")
+    code=$?
+    if (( code != 0 )) || [[ -z $cmd ]]; then
+      return $code
+    fi
+    # A function can't fill bash's own prompt: show the command on a line that
+    # looks like it, to edit, then run it here so cd and export stick.
+    # Ctrl-C aborts this function, so nothing runs.
+    read -e -r -i "$cmd" -p "${PS1@P}" cmd && [[ -n $cmd ]] || return
+    history -s "$cmd" # in place of the how … entry
+    eval "$cmd"
+  }
+fi

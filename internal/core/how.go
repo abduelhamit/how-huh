@@ -2,7 +2,7 @@ package core
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +40,11 @@ func InstalledTools() []string {
 	return found
 }
 
+// wrappers holds the Shell wrapper code for each shell, by shell name.
+//
+//go:embed wrapper
+var wrappers embed.FS
+
 var howSystem = strings.Replace(howPrompt, "{{PROBE_LIST}}", strings.Join(probeList, ", "), 1)
 
 // commandSchema is the JSON How asks for; an empty command means "no command".
@@ -62,15 +67,30 @@ Examples:
 Run how bare to type the task at a prompt, with no quoting.
 
 Options:
-  --help     Show this help
-  --version  Show the version
+  --shell-init SHELL  Print the shell wrapper for zsh, bash or fish
+  --help              Show this help
+  --version           Show the version
 `
 
 // How answers the task in args (or on stdin) with a command, then shows its
 // menu on a terminal, else prints the bare command on stdout. It returns the
 // exit code.
 func How(ctx context.Context, b Backend, p Process, args []string) int {
-	task, code := input(p, "how", howUsage, "What do you want to do?", args)
+	info := p
+	if p.getenv("HOWHUH_WRAPPER") != "" {
+		info.Stdout = p.Stderr // stdout carries only the command, for the wrapper to put on the prompt
+	}
+	if len(args) > 0 && args[0] == "--shell-init" {
+		// No shell, an unknown one or more than one names no file there.
+		code, err := wrappers.ReadFile("wrapper/" + strings.Join(args[1:], " "))
+		if err != nil {
+			fmt.Fprint(p.Stderr, howUsage)
+			return 2
+		}
+		info.Stdout.Write(code)
+		return 0
+	}
+	task, code := input(info, "how", howUsage, "What do you want to do?", args)
 	if task == "" {
 		return code
 	}

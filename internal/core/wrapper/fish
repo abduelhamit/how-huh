@@ -1,0 +1,13 @@
+# how-huh shell wrapper for fish: Put on prompt fills the prompt with How's command.
+function how
+    if not isatty stdout # piped or captured: How prints the bare command itself
+        command how $argv
+        return
+    end
+    set -l cmd (HOWHUH_WRAPPER=fish command how $argv)
+    set -l code $status
+    if test $code -eq 0; and test -n "$cmd"
+        commandline -r -- (string join \n -- $cmd | string collect)
+    end
+    return $code
+end

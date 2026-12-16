@@ -158,3 +158,25 @@ func TestHowEmptyInputPrintsUsageAndExits2(t *testing.T) {
 		t.Errorf("exit %d, stderr %q, %d calls", r.code, r.stderr, len(r.calls))
 	}
 }
+
+func TestShellInitPrintsTheWrapperForZshBashAndFish(t *testing.T) {
+	for shell, want := range map[string]string{
+		"zsh":  `print -z -- "$cmd"`,
+		"bash": `read -e -r -i "$cmd" -p "${PS1@P}"`,
+		"fish": `commandline -r --`,
+	} {
+		r := runHow(t, &fakeBackend{}, nil, "", "--shell-init", shell)
+		if r.code != 0 || !strings.Contains(r.stdout, want) || r.stderr != "" || len(r.calls) != 0 {
+			t.Errorf("--shell-init %s: exit %d, stderr %q, %d calls, stdout:\n%s\nwant 0 and code with %q", shell, r.code, r.stderr, len(r.calls), r.stdout, want)
+		}
+	}
+}
+
+func TestShellInitWithAnyOtherShellIsAUsageError(t *testing.T) {
+	for _, args := range [][]string{{"--shell-init"}, {"--shell-init", "sh"}, {"--shell-init", "zsh", "bash"}} {
+		r := runHow(t, &fakeBackend{}, nil, "", args...)
+		if r.code != 2 || r.stdout != "" || !strings.Contains(r.stderr, "Usage: how") || len(r.calls) != 0 {
+			t.Errorf("%q: exit %d, stdout %q, stderr %q, %d calls; want 2 and usage on stderr", args, r.code, r.stdout, r.stderr, len(r.calls))
+		}
+	}
+}
