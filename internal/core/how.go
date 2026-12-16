@@ -98,7 +98,7 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 	switch {
 	case cmd == "":
 		return code
-	case p.StdinTTY && p.StdoutTTY: // never through /dev/tty
+	case p.StdinTTY && (p.StdoutTTY || p.getenv("HOWHUH_WRAPPER") != ""): // never through /dev/tty
 		return menu(ctx, b, p, []string{task}, cmd)
 	}
 	fmt.Fprintln(p.Stdout, cmd)
@@ -122,11 +122,15 @@ func Revise(ctx context.Context, b Backend, p Process, exchange []string) int {
 // the exit code. exchange is what cmd answers: the task, then each earlier
 // command and refinement in turn.
 func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd string) int {
+	first := huh.NewOption("Run it", "run")
+	if p.getenv("HOWHUH_WRAPPER") != "" {
+		first = huh.NewOption("Put on prompt", "prompt")
+	}
 	for {
 		fmt.Fprintln(p.Stderr, cmd)
 		var choice string
 		err := form(p, huh.NewSelect[string]().Title("What now?").Options(
-			huh.NewOption("Run it", "run"),
+			first,
 			huh.NewOption("Copy to clipboard", "copy"),
 			huh.NewOption("Revise", "revise"),
 			huh.NewOption("Explain (Huh)", "explain"),
@@ -141,6 +145,9 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 		switch choice {
 		case "run":
 			return run(p, cmd)
+		case "prompt": // the Shell wrapper puts stdout on the prompt
+			fmt.Fprintln(p.Stdout, cmd)
+			return 0
 		case "copy":
 			if err := copyToClipboard(p, cmd); err != nil {
 				fail(p, "how", err)

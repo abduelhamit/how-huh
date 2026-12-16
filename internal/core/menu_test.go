@@ -28,6 +28,13 @@ const (
 // of keys into the form that's up, pausing so each lands in its own form.
 func runMenu(t *testing.T, b *fakeBackend, env []string, keys ...string) result {
 	t.Helper()
+	return runMenuWith(t, b, true, env, []string{"list files by size"}, keys...)
+}
+
+// runMenuWith runs How with stdin on a terminal, as runMenu does, with args
+// and the given stdout.
+func runMenuWith(t *testing.T, b *fakeBackend, stdoutTTY bool, env, args []string, keys ...string) result {
+	t.Helper()
 	// A file, not an io.Pipe: bubbletea can only stop reading a file when a
 	// form ends, so an io.Pipe's reader would eat the next form's keys.
 	pr, pw, err := os.Pipe()
@@ -45,12 +52,12 @@ func runMenu(t *testing.T, b *fakeBackend, env []string, keys ...string) result 
 	code := core.How(context.Background(), b, core.Process{
 		Stdin:     pr,
 		StdinTTY:  true,
-		StdoutTTY: true,
+		StdoutTTY: stdoutTTY,
 		Stdout:    &out,
 		Stderr:    &errb,
 		Env:       env,
 		OS:        "macOS 15.5",
-	}, []string{"list files by size"})
+	}, args)
 	return result{code, out.String(), errb.String(), b.calls}
 }
 
@@ -240,5 +247,66 @@ func TestAFailedExplainShowsTheErrorAndReturnsToTheMenu(t *testing.T) {
 	want := "how: Claude gave no explanation for that.\nTry rephrasing the task.\nls -lS\n"
 	if r.code != 130 || !strings.Contains(ansi.Strip(r.stderr), want) {
 		t.Errorf("exit %d, stderr:\n%s\nwant 130 and:\n%s", r.code, ansi.Strip(r.stderr), want)
+	}
+}
+
+// zshWrapped is the env How gets from the zsh Shell wrapper, with a captured
+// stdout.
+var zshWrapped = append([]string{"HOWHUH_WRAPPER=zsh"}, zshEnglish...)
+
+func TestUnderTheWrapperPutOnPromptWritesOnlyTheCommandToStdout(t *testing.T) {
+	b := &fakeBackend{replies: []reply{
+		{answer: `{"command":"ls -lS"}`},
+		{answer: "Lists files, biggest first."},
+		{answer: `{"command":"ls -lhS"}`},
+	}}
+	r := runMenuWith(t, b, false, zshWrapped, []string{"list files by size"},
+		pickExplain, pickRevise, "human-readable\r", pickRun)
+	if r.code != 0 || r.stdout != "ls -lhS\n" || len(r.calls) != 3 {
+		t.Fatalf("exit %d, stdout %q, %d calls; want 0, only the command, 3 calls; stderr:\n%s", r.code, r.stdout, len(r.calls), ansi.Strip(r.stderr))
+	}
+	stderr := ansi.Strip(r.stderr)
+	for _, want := range []string{"Put on prompt", "Lists files, biggest first.", "What should change?"} {
+		if !strings.Contains(stderr, want) {
+			t.Errorf("stderr lacks %q:\n%s", want, stderr)
+		}
+	}
+	if strings.Contains(stderr, "Run it") {
+		t.Errorf("the menu offers Run it under the wrapper:\n%s", stderr)
+	}
+}
+
+func TestUnderTheWrapperOnlyTheCommandGoesToStdout(t *testing.T) {
+	for name, tt := range map[string]struct {
+		b    *fakeBackend
+		args []string
+		code int
+	}{
+		"--help":       {&fakeBackend{}, []string{"--help"}, 0},
+		"--version":    {&fakeBackend{}, []string{"--version"}, 0},
+		"--shell-init": {&fakeBackend{}, []string{"--shell-init", "zsh"}, 0},
+		"usage error":  {&fakeBackend{}, []string{"--shell-init", "sh"}, 2},
+		"error":        {&fakeBackend{err: &core.Error{What: "couldn't get an answer from Claude Code."}}, []string{"list files"}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := runMenuWith(t, tt.b, false, zshWrapped, tt.args)
+			if r.code != tt.code || r.stdout != "" || r.stderr == "" {
+				t.Errorf("exit %d, stdout %q, stderr %q; want %d, all on stderr", r.code, r.stdout, r.stderr, tt.code)
+			}
+		})
+	}
+}
+
+func TestUnderTheWrapperTheContextShellIsTheWrappers(t *testing.T) {
+	env := []string{"HOWHUH_WRAPPER=fish", "SHELL=/bin/zsh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
+	b := &fakeBackend{replies: []reply{{answer: `{"command":"ls -lS"}`}, {answer: "Lists files."}}}
+	r := runMenuWith(t, b, false, env, []string{"list files by size"}, pickExplain, pickCancel)
+	if len(r.calls) != 2 {
+		t.Fatalf("%d calls, want How's and Explain's; stderr:\n%s", len(r.calls), ansi.Strip(r.stderr))
+	}
+	for i, c := range r.calls {
+		if !strings.Contains(c.user, "\nshell: fish\n") {
+			t.Errorf("call %d's Context shell isn't HOWHUH_WRAPPER's:\n%s", i, c.user)
+		}
 	}
 }

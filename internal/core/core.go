@@ -49,10 +49,14 @@ func (p Process) getenv(key string) string {
 }
 
 // userMessage builds the one user message both Routes send: the Context, with
-// any extra lines, then the text wrapped in tag.
+// any extra lines, then the text wrapped in tag. The shell is the Shell
+// wrapper's, which only How gets, else $SHELL's.
 func userMessage(p Process, tag, text string, extra ...string) string {
-	shell := p.getenv("SHELL")
-	shell = shell[strings.LastIndex(shell, "/")+1:]
+	shell := p.getenv("HOWHUH_WRAPPER")
+	if shell == "" {
+		shell = p.getenv("SHELL")
+		shell = shell[strings.LastIndex(shell, "/")+1:]
+	}
 	lines := append([]string{"os: " + p.OS, "shell: " + shell, "answer language: " + p.language()}, extra...)
 	return tagged("context", strings.Join(lines, "\n")) + "\n" + tagged(tag, text)
 }
