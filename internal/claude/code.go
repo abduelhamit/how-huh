@@ -41,7 +41,7 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 	if schema != nil {
 		js, err := json.Marshal(schema)
 		if err != nil {
-			return "", err
+			return "", codeError(err.Error())
 		}
 		args = append(args, "--json-schema", string(js))
 	}

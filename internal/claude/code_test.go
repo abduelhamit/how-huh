@@ -256,3 +256,12 @@ func TestClaudeCodeVersionIsCheckedBeforeEachCall(t *testing.T) {
 		})
 	}
 }
+
+func TestAnUnencodableSchemaIsAClaudeCodeRouteError(t *testing.T) {
+	stubClaude(t)
+	_, err := claude.NewCode().Ask(context.Background(), "S", "U", map[string]any{"type": make(chan int)})
+	var e *core.Error
+	if !errors.As(err, &e) || e.What != "couldn't get an answer from Claude Code." {
+		t.Errorf("err = %#v, want the Claude Code Route's *core.Error", err)
+	}
+}
