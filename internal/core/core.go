@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/huh/v2/spinner"
 )
 
 // Backend is an AI service How and Huh send their requests to. The core
@@ -67,6 +68,31 @@ func (p Process) language() string {
 		}
 	}
 	return "en"
+}
+
+// ask calls b.Ask, with a spinner on stderr while it waits when stderr is a
+// TTY. Ctrl-C there cancels the request and gives tea.ErrInterrupted.
+func ask(ctx context.Context, b Backend, p Process, system, user string, schema map[string]any) (string, error) {
+	if !p.StderrTTY {
+		return b.Ask(ctx, system, user, schema)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()   // the spinner's Ctrl-C ends the spinner, not the request
+	var in io.Reader // Ctrl-C comes as SIGINT; a nil input also keeps bubbletea from opening /dev/tty
+	if p.StdinTTY {
+		in = p.Stdin // Ctrl-C comes as a key
+	}
+	var answer string
+	var err error
+	spinErr := spinner.New().Title("Asking Claude…").Context(ctx).WithOutput(p.Stderr).WithInput(in).
+		ActionWithErr(func(ctx context.Context) error {
+			answer, err = b.Ask(ctx, system, user, schema) // a cut-off answer comes with an error
+			return nil
+		}).Run()
+	if spinErr != nil {
+		return "", spinErr
+	}
+	return answer, err
 }
 
 // Error is a failure as the user sees it: what failed, the underlying error

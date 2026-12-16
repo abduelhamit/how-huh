@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -337,5 +338,59 @@ func TestUnknownGLAMOUR_STYLEFails(t *testing.T) {
 	}, "ls")
 	if r.code != 1 || !strings.HasPrefix(r.stderr, "huh: couldn't render the explanation.\n") || !strings.Contains(r.stderr, "GLAMOUR_STYLE") {
 		t.Errorf("exit %d, stderr %q", r.code, r.stderr)
+	}
+}
+
+// funcBackend answers with its function.
+type funcBackend func(ctx context.Context) (string, error)
+
+func (f funcBackend) Ask(ctx context.Context, _, _ string, _ map[string]any) (string, error) {
+	return f(ctx)
+}
+
+func TestSpinnerShowsOnATTYStderrWhileWaiting(t *testing.T) {
+	slow := funcBackend(func(context.Context) (string, error) {
+		time.Sleep(300 * time.Millisecond)
+		return "Lists files.", nil
+	})
+	r := runHuhWith(t, slow, core.Process{StderrTTY: true, Env: zshEnglish}, "ls")
+	if r.code != 0 || r.stdout != "Lists files.\n" {
+		t.Fatalf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+	// A buffer has no window size, so bubbletea draws no frame; hiding the
+	// cursor is what's left of the spinner.
+	if !strings.Contains(r.stderr, "\x1b[?25l") {
+		t.Errorf("stderr lacks the spinner: %q", r.stderr)
+	}
+}
+
+func TestCtrlCDuringTheSpinnerCancelsTheRequestAndExits130(t *testing.T) {
+	canceled := make(chan error, 1)
+	hung := funcBackend(func(ctx context.Context) (string, error) {
+		select {
+		case <-ctx.Done():
+			canceled <- ctx.Err()
+		case <-time.After(3 * time.Second): // fail the test rather than hang it
+		}
+		return "", ctx.Err()
+	})
+	pr, pw := io.Pipe()
+	go func() {
+		time.Sleep(200 * time.Millisecond)
+		pw.Write([]byte("\x03"))
+	}()
+	t.Cleanup(func() { pw.Close() })
+
+	r := runHuhWith(t, hung, core.Process{Stdin: pr, StdinTTY: true, StderrTTY: true, Env: zshEnglish}, "ls")
+	if r.code != 130 || r.stdout != "" {
+		t.Errorf("exit %d, stdout %q; want 130 and nothing", r.code, r.stdout)
+	}
+	select {
+	case err := <-canceled:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("request ctx err = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("the request wasn't canceled")
 	}
 }

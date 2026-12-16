@@ -8,6 +8,7 @@ import (
 	"io"
 	"strings"
 
+	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
 )
 
@@ -68,7 +69,10 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 		fmt.Fprint(p.Stderr, huhUsage)
 		return 2
 	}
-	answer, err := b.Ask(ctx, huhPrompt, userMessage(p, "command", cmd), nil)
+	answer, err := ask(ctx, b, p, huhPrompt, userMessage(p, "command", cmd), nil)
+	if errors.Is(err, tea.ErrInterrupted) {
+		return 130
+	}
 	if err != nil {
 		return fail(p, "huh", err)
 	}
