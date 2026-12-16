@@ -116,7 +116,6 @@ func TestTheWrapperOfferIsSkippedAndComesBackOnALaterRun(t *testing.T) {
 		"in sh":              {ok, "sh", []string{"SHELL=/usr/bin/nu"}, true, []string{pickCopy}},
 		"in bash before 4.4": {ok, fakeBash(t, false), nil, true, []string{pickCopy}},
 		"under the wrapper":  {ok, "zsh", []string{"HOWHUH_WRAPPER=zsh"}, false, []string{pickRun}},
-		"after a failed Run": {&fakeBackend{answer: `{"command":"false"}`}, "zsh", []string{"SHELL=/bin/sh"}, true, []string{pickRun}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := home(t)
@@ -229,5 +228,15 @@ func TestInALoginBashTheWrapperOfferChecksTheBashInSHELL(t *testing.T) {
 				t.Errorf("offered = %v, want %v; stderr:\n%s", got, tt.want, ansi.Strip(r.stderr))
 			}
 		})
+	}
+}
+
+func TestTheWrapperOfferFollowsRunItWhateverTheCommandsExitCode(t *testing.T) {
+	h := home(t)
+	p := core.Process{StdoutTTY: true, Env: []string{"HOME=" + h, "SHELL=/bin/sh"}, Parent: "zsh"}
+	// The answer succeeded, though the command failed.
+	r := runMenuAs(t, &fakeBackend{answer: `{"command":"exit 3"}`}, p, []string{"fail"}, pickRun, "", "n\r")
+	if r.code != 3 || !strings.Contains(r.stderr, offer) {
+		t.Errorf("exit %d, stderr:\n%s\nwant 3 and the offer", r.code, ansi.Strip(r.stderr))
 	}
 }
