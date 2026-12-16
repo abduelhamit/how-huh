@@ -244,6 +244,17 @@ func TestShellWrapperInRealShells(t *testing.T) {
 				s.waitLine("after") // not "echo pipedecho after" on a filled prompt
 			})
 
+			t.Run("with the task piped in, how prints the bare command", func(t *testing.T) {
+				how.reply("echo from-stdin", 0)
+				s.typeLine("echo the task | how")
+				s.waitLine("echo from-stdin") // no menu without a stdin TTY: nothing to fill
+				if want := "HOWHUH_WRAPPER=\n"; how.called() != want {
+					t.Errorf("how was called with:\n%s\nwant:\n%s", how.called(), want)
+				}
+				s.typeLine("echo after")
+				s.waitLine("after")
+			})
+
 			if sh.name == "zsh" {
 				t.Run("? and * reach how unglobbed", func(t *testing.T) {
 					how.reply("", 0)

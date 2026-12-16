@@ -2,7 +2,7 @@
 # none, and How offers Run it instead of Put on prompt.
 if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then
   how() {
-    if [[ ! -t 1 ]]; then # piped or captured: How prints the bare command itself
+    if [[ ! -t 0 || ! -t 1 ]]; then # piped or captured: How prints the bare command itself
       command how "$@"
       return
     fi
