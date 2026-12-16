@@ -210,3 +210,24 @@ func TestAFailedMarkerWriteIsIgnored(t *testing.T) {
 		t.Errorf("exit %d, .zshrc %q, stderr:\n%s\nwant 0, the line and no error", r.code, got, ansi.Strip(r.stderr))
 	}
 }
+
+func TestInALoginBashTheWrapperOfferChecksTheBashInSHELL(t *testing.T) {
+	for name, tt := range map[string]struct {
+		pathBashOK bool // whether the bash on PATH passes the version check
+		shell      func(t *testing.T) string
+		want       bool
+	}{
+		"$SHELL is bash":    {false, func(t *testing.T) string { return fakeBash(t, true) }, true},
+		"$SHELL is no bash": {true, func(t *testing.T) string { return "/bin/zsh" }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := home(t)
+			t.Setenv("PATH", filepath.Dir(fakeBash(t, tt.pathBashOK))+string(os.PathListSeparator)+os.Getenv("PATH"))
+			// "n" answers an offer made by mistake, so the test fails rather than hangs.
+			r := copyAs(t, "-bash", []string{"HOME=" + h, "SHELL=" + tt.shell(t)}, "n\r")
+			if got := strings.Contains(r.stderr, offer); got != tt.want {
+				t.Errorf("offered = %v, want %v; stderr:\n%s", got, tt.want, ansi.Strip(r.stderr))
+			}
+		})
+	}
+}

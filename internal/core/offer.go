@@ -74,6 +74,11 @@ func offerWrapper(p Process) {
 // process if it's zsh, bash or fish, else $SHELL if it is; "" for none.
 func targetShell(p Process) (name, bin string) {
 	for _, bin := range []string{strings.TrimPrefix(p.Parent, "-"), p.getenv("SHELL")} {
+		if bin == "bash" { // by name only, as a login shell shows: PATH's bash may be another version
+			if bin = p.getenv("SHELL"); filepath.Base(bin) != "bash" {
+				return "", ""
+			}
+		}
 		if name := filepath.Base(bin); name == "zsh" || name == "bash" || name == "fish" {
 			return name, bin
 		}
