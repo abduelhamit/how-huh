@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"errors"
+	"io"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -37,6 +38,12 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 	if cmd == "" {
 		return code
 	}
+	return explain(ctx, b, p, "huh", cmd, p.Stdout, p.StdoutTTY)
+}
+
+// explain prints Huh's explanation of cmd to w, rendered when tty, and
+// returns Huh's exit code. Errors are shown with prog as their prefix.
+func explain(ctx context.Context, b Backend, p Process, prog, cmd string, w io.Writer, tty bool) int {
 	answer, err := ask(ctx, b, p, huhPrompt, userMessage(p, "command", cmd), nil)
 	var refusal *Refusal
 	cutOff := errors.Is(err, ErrCutOff)
@@ -48,12 +55,12 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 		if refusal != nil {
 			detail = refusal.Text
 		}
-		return fail(p, "huh", &Error{What: "Claude gave no explanation for that.", Detail: detail, Next: "Try rephrasing the task."})
+		return fail(p, prog, &Error{What: "Claude gave no explanation for that.", Detail: detail, Next: "Try rephrasing the task."})
 	case err != nil && !cutOff:
-		return fail(p, "huh", err)
+		return fail(p, prog, err)
 	}
-	if err := printMarkdown(p, p.Stdout, p.StdoutTTY, answer); err != nil {
-		return fail(p, "huh", &Error{What: "couldn't render the explanation.", Detail: err.Error()})
+	if err := printMarkdown(p, w, tty, answer); err != nil {
+		return fail(p, prog, &Error{What: "couldn't render the explanation.", Detail: err.Error()})
 	}
 	if cutOff {
 		say(p, lipgloss.NewStyle().Faint(true), "(explanation cut off)")

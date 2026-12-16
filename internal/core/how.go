@@ -129,6 +129,10 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 			if revised != "" { // else the error is shown; keep the last good command
 				exchange, cmd = next, revised
 			}
+		case "explain":
+			if explain(ctx, b, p, "how", cmd, p.Stderr, p.StderrTTY) == 130 {
+				return 130
+			} // else shown, or the error is; either way, back to the menu
 		case "cancel":
 			return 130
 		}

@@ -208,3 +208,37 @@ func TestAFailedReviseShowsTheErrorAndKeepsTheLastGoodCommand(t *testing.T) {
 		t.Errorf("the failed refinement stayed in the exchange:\n%s", r.calls[2].user)
 	}
 }
+
+func TestExplainShowsHuhsExplanationOnStderrThenTheMenuAgain(t *testing.T) {
+	b := &fakeBackend{replies: []reply{
+		{answer: `{"command":"ls -lS"}`},
+		{answer: "Lists files, biggest first."},
+		{answer: `{"command":"ls -lhS"}`},
+	}}
+	r := runMenu(t, b, zshEnglish, pickExplain, pickRevise, "human-readable\r", pickCancel)
+	if r.code != 130 || r.stdout != "" || len(r.calls) != 3 {
+		t.Fatalf("exit %d, stdout %q, %d calls; want 130, nothing, 3", r.code, r.stdout, len(r.calls))
+	}
+	c := r.calls[1]
+	if want := "<context>\nos: macOS 15.5\nshell: zsh\nanswer language: en\n</context>\n<command>\nls -lS\n</command>"; c.user != want {
+		t.Errorf("Explain's user message:\n%s\nwant Huh's, with How's shell:\n%s", c.user, want)
+	}
+	if c.system != huhPrompt || c.schema != nil {
+		t.Errorf("Explain isn't asked as Huh asks")
+	}
+	if !strings.Contains(ansi.Strip(r.stderr), "Lists files, biggest first.\nls -lS\n") {
+		t.Errorf("stderr lacks the explanation, then the command again:\n%s", ansi.Strip(r.stderr))
+	}
+	if strings.Contains(r.calls[2].user, "biggest first") {
+		t.Errorf("the explanation entered the Revise exchange:\n%s", r.calls[2].user)
+	}
+}
+
+func TestAFailedExplainShowsTheErrorAndReturnsToTheMenu(t *testing.T) {
+	b := &fakeBackend{replies: []reply{{answer: `{"command":"ls -lS"}`}, {err: &core.Refusal{}}}}
+	r := runMenu(t, b, zshEnglish, pickExplain, pickCancel)
+	want := "how: Claude gave no explanation for that.\nTry rephrasing the task.\nls -lS\n"
+	if r.code != 130 || !strings.Contains(ansi.Strip(r.stderr), want) {
+		t.Errorf("exit %d, stderr:\n%s\nwant 130 and:\n%s", r.code, ansi.Strip(r.stderr), want)
+	}
+}
