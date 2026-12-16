@@ -258,3 +258,39 @@ func TestEscOrCtrlCAtThePromptExits130(t *testing.T) {
 		})
 	}
 }
+
+func TestErrorsAreStyledOnATTYUnlessNO_COLOR(t *testing.T) {
+	tests := []struct {
+		name, noColor, want string
+	}{
+		{"styled", "", "\x1b[1;31mhuh:\x1b[m couldn't get an answer from the Anthropic API.\n" +
+			"\x1b[2m  model: nope\x1b[m\n\x1b[2m  second line\x1b[m\n" +
+			"HOWHUH_MODEL is \x1b[1m`x`\x1b[m; unset it or run \x1b[1m`claude update`\x1b[m.\n"},
+		{"NO_COLOR", "1", "huh: couldn't get an answer from the Anthropic API.\n" +
+			"  model: nope\n  second line\n" +
+			"HOWHUH_MODEL is `x`; unset it or run `claude update`.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			code := core.Huh(context.Background(), &fakeBackend{err: &core.Error{
+				What:   "couldn't get an answer from the Anthropic API.",
+				Detail: "model: nope\nsecond line",
+				Next:   "HOWHUH_MODEL is `x`; unset it or run `claude update`.",
+			}}, core.Process{
+				Stdin:     strings.NewReader(""),
+				Stdout:    &out,
+				Stderr:    &errb,
+				StderrTTY: true,
+				Env:       []string{"SHELL=/bin/zsh", "TERM=xterm-256color", "NO_COLOR=" + tt.noColor},
+				OS:        "macOS 15.5",
+			}, []string{"ls"})
+			if code != 1 {
+				t.Errorf("exit %d, want 1", code)
+			}
+			if errb.String() != tt.want {
+				t.Errorf("stderr:\n%q\nwant:\n%q", errb.String(), tt.want)
+			}
+		})
+	}
+}
