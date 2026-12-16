@@ -2,7 +2,6 @@ package claude_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -96,10 +95,7 @@ func TestOtherAPIFailuresDoNotFallThroughToClaudeCode(t *testing.T) {
 			s := stubClaude(t)
 
 			_, err := claude.New().Ask(context.Background(), "S", "U", nil)
-			var e *core.Error
-			if !errors.As(err, &e) {
-				t.Fatalf("err = %v (%T), want *core.Error", err, err)
-			}
+			e := as[*core.Error](t, err)
 			if e.What != "couldn't get an answer from the Anthropic API." || !strings.Contains(e.Detail, tt.detail) {
 				t.Errorf("err = %+v, want the API Route's error with %q", *e, tt.detail)
 			}
@@ -115,16 +111,12 @@ func TestWithNeitherRouteTheErrorListsTheSetups(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 
 	_, err := claude.New().Ask(context.Background(), "S", "U", nil)
-	var e *core.Error
-	if !errors.As(err, &e) {
-		t.Fatalf("err = %v (%T), want *core.Error", err, err)
-	}
 	want := core.Error{What: "found no way to reach Claude.", Next: `Do one of these:
   - set ANTHROPIC_API_KEY to a key from console.anthropic.com
   - run ` + "`ant auth login`" + `
   - install Claude Code 2.1.314 or later and log in
 See https://github.com/abduelhamit/how-huh#setup`}
-	if *e != want {
+	if e := as[*core.Error](t, err); *e != want {
 		t.Errorf("err = %+v\nwant  %+v", *e, want)
 	}
 }

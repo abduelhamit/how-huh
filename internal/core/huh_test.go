@@ -2,10 +2,12 @@ package core_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"errors"
 	"io"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -51,23 +53,46 @@ type result struct {
 	calls          []call
 }
 
-// runHuh runs Huh the way main does, on a non-TTY stdin holding stdin.
-func runHuh(t *testing.T, b *fakeBackend, env []string, stdin string, args ...string) result {
+// run runs How or Huh as p with args, capturing its output and a
+// fakeBackend's calls. On a TTY stdin it types each of keys into the form
+// that's up, pausing so each lands in its own form and a lone Esc isn't read
+// as an escape sequence.
+func run(t *testing.T, cmd func(context.Context, core.Backend, core.Process, []string) int, b core.Backend, p core.Process, args []string, keys ...string) result {
 	t.Helper()
-	r := runHuhWith(t, b, core.Process{Stdin: strings.NewReader(stdin), Env: env}, args...)
-	r.calls = b.calls
+	if p.StdinTTY {
+		// A file, not an io.Pipe: bubbletea can only stop reading a file when a
+		// form ends, so an io.Pipe's reader would eat the next form's keys.
+		pr, pw, err := os.Pipe()
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { pr.Close(); pw.Close() })
+		go func() {
+			for _, k := range keys {
+				time.Sleep(150 * time.Millisecond)
+				pw.WriteString(k)
+			}
+		}()
+		p.Stdin = pr
+	}
+	var out, errb bytes.Buffer
+	p.Stdout, p.Stderr, p.OS = &out, &errb, cmp.Or(p.OS, "macOS 15.5")
+	code := cmd(context.Background(), b, p, args)
+	r := result{code: code, stdout: out.String(), stderr: errb.String()}
+	if f, ok := b.(*fakeBackend); ok {
+		r.calls = f.calls
+	}
 	return r
 }
 
-// runHuhWith runs Huh with p's input, terminal facts and env, capturing its
-// output.
-func runHuhWith(t *testing.T, b core.Backend, p core.Process, args ...string) result {
+// runHuh runs Huh the way main does, on a non-TTY stdin holding stdin.
+func runHuh(t *testing.T, b *fakeBackend, env []string, stdin string, args ...string) result {
 	t.Helper()
-	var out, errb bytes.Buffer
-	p.Stdout, p.Stderr, p.OS = &out, &errb, "macOS 15.5"
-	code := core.Huh(context.Background(), b, p, args)
-	return result{code: code, stdout: out.String(), stderr: errb.String()}
+	return run(t, core.Huh, b, core.Process{Stdin: strings.NewReader(stdin), Env: env}, args)
 }
+
+// onATTY is a bare run on a terminal, which asks for the text at a prompt.
+var onATTY = core.Process{StdinTTY: true, Env: zshEnglish}
 
 // Text colors of glamour's dark and light styles.
 const darkText, lightText = "38;5;252", "38;5;234"
@@ -218,38 +243,8 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// runHuhAtPrompt runs bare Huh on a TTY stdin and types keys into its prompt.
-func runHuhAtPrompt(t *testing.T, b *fakeBackend, keys ...string) result {
-	t.Helper()
-	return runAtPrompt(t, core.Huh, b, keys...)
-}
-
-// runAtPrompt runs bare How or Huh on a TTY stdin and types keys into its
-// prompt, pausing between them so a lone Esc isn't read as an escape sequence.
-func runAtPrompt(t *testing.T, run func(context.Context, core.Backend, core.Process, []string) int, b *fakeBackend, keys ...string) result {
-	t.Helper()
-	pr, pw := io.Pipe()
-	go func() {
-		for _, k := range keys {
-			time.Sleep(50 * time.Millisecond)
-			pw.Write([]byte(k))
-		}
-	}()
-	t.Cleanup(func() { pw.Close() })
-	var out, errb bytes.Buffer
-	code := run(context.Background(), b, core.Process{
-		Stdin:    pr,
-		StdinTTY: true,
-		Stdout:   &out,
-		Stderr:   &errb,
-		Env:      zshEnglish,
-		OS:       "macOS 15.5",
-	}, nil)
-	return result{code, out.String(), errb.String(), b.calls}
-}
-
 func TestBareHuhOnATTYAsksForTheCommand(t *testing.T) {
-	r := runHuhAtPrompt(t, &fakeBackend{answer: "Shows the time."}, "date -u", "\r")
+	r := run(t, core.Huh, &fakeBackend{answer: "Shows the time."}, onATTY, nil, "date -u", "\r")
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
 	}
@@ -265,7 +260,7 @@ func TestBareHuhOnATTYAsksForTheCommand(t *testing.T) {
 }
 
 func TestEmptyAnswerAtThePromptPrintsUsage(t *testing.T) {
-	r := runHuhAtPrompt(t, &fakeBackend{}, "  ", "\r")
+	r := run(t, core.Huh, &fakeBackend{}, onATTY, nil, "  ", "\r")
 	if r.code != 2 || !strings.Contains(r.stderr, "Usage: huh") || len(r.calls) != 0 {
 		t.Errorf("exit %d, stderr %q, %d calls", r.code, r.stderr, len(r.calls))
 	}
@@ -274,7 +269,7 @@ func TestEmptyAnswerAtThePromptPrintsUsage(t *testing.T) {
 func TestEscOrCtrlCAtThePromptExits130(t *testing.T) {
 	for name, key := range map[string]string{"Esc": "\x1b", "Ctrl-C": "\x03"} {
 		t.Run(name, func(t *testing.T) {
-			r := runHuhAtPrompt(t, &fakeBackend{}, "ls", key)
+			r := run(t, core.Huh, &fakeBackend{}, onATTY, nil, "ls", key)
 			if r.code != 130 {
 				t.Errorf("exit %d, want 130; stderr %q", r.code, r.stderr)
 			}
@@ -288,7 +283,7 @@ func TestEscOrCtrlCAtThePromptExits130(t *testing.T) {
 const markdown = "Lists **all** files.\n\n- `-l`: long format"
 
 func TestTTYStdoutGetsRenderedMarkdown(t *testing.T) {
-	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{StdoutTTY: true, Env: zshEnglish}, "ls", "-l")
+	r := run(t, core.Huh, &fakeBackend{answer: markdown}, core.Process{StdoutTTY: true, Env: zshEnglish}, []string{"ls", "-l"})
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
 	}
@@ -305,7 +300,7 @@ func TestTTYStdoutGetsRenderedMarkdown(t *testing.T) {
 }
 
 func TestNonTTYStdoutGetsRawMarkdown(t *testing.T) {
-	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{StderrTTY: true, Env: zshEnglish}, "ls", "-l")
+	r := run(t, core.Huh, &fakeBackend{answer: markdown}, core.Process{StderrTTY: true, Env: zshEnglish}, []string{"ls", "-l"})
 	if r.code != 0 || r.stdout != markdown+"\n" {
 		t.Errorf("exit %d, stdout %q; want the raw markdown", r.code, r.stdout)
 	}
@@ -327,11 +322,11 @@ func TestStyleFollowsBackgroundGLAMOUR_STYLEAndNO_COLOR(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{
+			r := run(t, core.Huh, &fakeBackend{answer: markdown}, core.Process{
 				StdoutTTY: true,
 				Env:       append(tt.env, zshEnglish...),
 				Dark:      func(io.Writer) bool { return tt.dark },
-			}, "ls", "-l")
+			}, []string{"ls", "-l"})
 			if r.code != 0 {
 				t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
 			}
@@ -348,6 +343,17 @@ func TestStyleFollowsBackgroundGLAMOUR_STYLEAndNO_COLOR(t *testing.T) {
 	}
 }
 
+func TestATerminalWithoutColorsIsNotAskedForItsBackground(t *testing.T) {
+	r := run(t, core.Huh, &fakeBackend{answer: markdown}, core.Process{
+		StdoutTTY: true,
+		Env:       []string{"SHELL=/bin/zsh", "TERM=dumb"},
+		Dark:      func(io.Writer) bool { t.Error("asked the terminal for its background"); return true },
+	}, []string{"ls"})
+	if r.code != 0 || !strings.Contains(r.stdout, "•") || strings.Contains(r.stdout, "\x1b") {
+		t.Errorf("exit %d, stdout %q; want it rendered without ANSI codes", r.code, r.stdout)
+	}
+}
+
 func TestErrorsAreStyledOnATTYUnlessNO_COLOR(t *testing.T) {
 	tests := []struct {
 		name, noColor, want string
@@ -361,34 +367,29 @@ func TestErrorsAreStyledOnATTYUnlessNO_COLOR(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			var out, errb bytes.Buffer
-			code := core.Huh(context.Background(), &fakeBackend{err: &core.Error{
+			r := run(t, core.Huh, &fakeBackend{err: &core.Error{
 				What:   "couldn't get an answer from the Anthropic API.",
 				Detail: "model: nope\nsecond line",
 				Next:   "HOWHUH_MODEL is `x`; unset it or run `claude update`.",
 			}}, core.Process{
-				Stdin:     strings.NewReader(""),
-				Stdout:    &out,
-				Stderr:    &errb,
 				StderrTTY: true,
 				Env:       []string{"SHELL=/bin/zsh", "TERM=xterm-256color", "NO_COLOR=" + tt.noColor},
-				OS:        "macOS 15.5",
 			}, []string{"ls"})
-			if code != 1 {
-				t.Errorf("exit %d, want 1", code)
+			if r.code != 1 {
+				t.Errorf("exit %d, want 1", r.code)
 			}
 			// After the spinner's terminal codes.
-			if !strings.HasSuffix(errb.String(), tt.want) {
-				t.Errorf("stderr:\n%q\nwant:\n%q", errb.String(), tt.want)
+			if !strings.HasSuffix(r.stderr, tt.want) {
+				t.Errorf("stderr:\n%q\nwant:\n%q", r.stderr, tt.want)
 			}
 		})
 	}
 }
 
 func TestUnknownGLAMOUR_STYLEFails(t *testing.T) {
-	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{
+	r := run(t, core.Huh, &fakeBackend{answer: markdown}, core.Process{
 		StdoutTTY: true, Env: append([]string{"GLAMOUR_STYLE=nope"}, zshEnglish...),
-	}, "ls")
+	}, []string{"ls"})
 	if r.code != 1 || !strings.HasPrefix(r.stderr, "huh: couldn't render the explanation.\n") || !strings.Contains(r.stderr, "GLAMOUR_STYLE") {
 		t.Errorf("exit %d, stderr %q", r.code, r.stderr)
 	}
@@ -406,7 +407,7 @@ func TestSpinnerShowsOnATTYStderrWhileWaiting(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 		return "Lists files.", nil
 	})
-	r := runHuhWith(t, slow, core.Process{StderrTTY: true, Env: zshEnglish}, "ls")
+	r := run(t, core.Huh, slow, core.Process{StderrTTY: true, Env: zshEnglish}, []string{"ls"})
 	if r.code != 0 || r.stdout != "Lists files.\n" {
 		t.Fatalf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 	}
@@ -418,33 +419,30 @@ func TestSpinnerShowsOnATTYStderrWhileWaiting(t *testing.T) {
 }
 
 func TestCtrlCDuringTheSpinnerCancelsTheRequestAndExits130(t *testing.T) {
-	canceled := make(chan error, 1)
-	hung := funcBackend(func(ctx context.Context) (string, error) {
-		select {
-		case <-ctx.Done():
-			canceled <- ctx.Err()
-		case <-time.After(3 * time.Second): // fail the test rather than hang it
-		}
-		return "", ctx.Err()
-	})
-	pr, pw := io.Pipe()
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		pw.Write([]byte("\x03"))
-	}()
-	t.Cleanup(func() { pw.Close() })
-
-	r := runHuhWith(t, hung, core.Process{Stdin: pr, StdinTTY: true, StderrTTY: true, Env: zshEnglish}, "ls")
-	if r.code != 130 || r.stdout != "" {
-		t.Errorf("exit %d, stdout %q; want 130 and nothing", r.code, r.stdout)
-	}
-	select {
-	case err := <-canceled:
-		if !errors.Is(err, context.Canceled) {
-			t.Errorf("request ctx err = %v", err)
-		}
-	case <-time.After(2 * time.Second):
-		t.Error("the request wasn't canceled")
+	for name, cmd := range map[string]func(context.Context, core.Backend, core.Process, []string) int{"How": core.How, "Huh": core.Huh} {
+		t.Run(name, func(t *testing.T) {
+			canceled := make(chan error, 1)
+			hung := funcBackend(func(ctx context.Context) (string, error) {
+				select {
+				case <-ctx.Done():
+					canceled <- ctx.Err()
+				case <-time.After(3 * time.Second): // fail the test rather than hang it
+				}
+				return "", ctx.Err()
+			})
+			r := run(t, cmd, hung, core.Process{StdinTTY: true, StderrTTY: true, Env: zshEnglish}, []string{"ls"}, "\x03")
+			if r.code != 130 || r.stdout != "" {
+				t.Errorf("exit %d, stdout %q; want 130 and nothing", r.code, r.stdout)
+			}
+			select {
+			case err := <-canceled:
+				if !errors.Is(err, context.Canceled) {
+					t.Errorf("request ctx err = %v", err)
+				}
+			case <-time.After(2 * time.Second):
+				t.Error("the request wasn't canceled")
+			}
+		})
 	}
 }
 
@@ -463,7 +461,7 @@ func TestRefusalOrEmptyAnswerIsNoExplanation(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := runHuhWith(t, tt.b, core.Process{StdoutTTY: true, Env: zshEnglish}, "ls")
+			r := run(t, core.Huh, tt.b, core.Process{StdoutTTY: true, Env: zshEnglish}, []string{"ls"})
 			if r.code != 1 || r.stdout != "" || r.stderr != tt.want {
 				t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant exit 1, no stdout, stderr:\n%s", r.code, r.stdout, r.stderr, tt.want)
 			}
@@ -483,7 +481,7 @@ func TestCutOffShowsThePartialExplanationAndANoteAndExits1(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			r := runHuhWith(t, &fakeBackend{answer: "Lists files in", err: core.ErrCutOff}, tt.p, "ls")
+			r := run(t, core.Huh, &fakeBackend{answer: "Lists files in", err: core.ErrCutOff}, tt.p, []string{"ls"})
 			if r.code != 1 || r.stdout != "Lists files in\n" || !strings.HasSuffix(ansi.Strip(r.stderr), "(explanation cut off)\n") {
 				t.Errorf("exit %d, stdout %q, stderr %q; want 1, the partial text, the note", r.code, r.stdout, r.stderr)
 			}
@@ -495,7 +493,7 @@ func TestCutOffShowsThePartialExplanationAndANoteAndExits1(t *testing.T) {
 }
 
 func TestCutOffWithNothingSoFarIsNoExplanation(t *testing.T) {
-	r := runHuhWith(t, &fakeBackend{err: core.ErrCutOff}, core.Process{Env: zshEnglish}, "ls")
+	r := run(t, core.Huh, &fakeBackend{err: core.ErrCutOff}, core.Process{Env: zshEnglish}, []string{"ls"})
 	if r.code != 1 || r.stdout != "" || r.stderr != "huh: Claude gave no explanation for that.\nTry rephrasing the task.\n" {
 		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 	}

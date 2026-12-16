@@ -8,6 +8,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 	"github.com/charmbracelet/x/term"
 )
 
@@ -24,7 +25,9 @@ func printMarkdown(p Process, w io.Writer, tty bool, md string) error {
 	case !color: // NO_COLOR, with any value, as no-color.org says
 		style = styles.NoTTYStyle
 	case style != "":
-	case p.Dark == nil || p.Dark(w):
+	// Without colors (TERM=dumb) either style does; the query would stall
+	// such a terminal 2 s per try and print its escape codes.
+	case colorprofile.Env(p.Env) <= colorprofile.ASCII, p.Dark == nil || p.Dark(w):
 		style = styles.DarkStyle
 	default:
 		style = styles.LightStyle

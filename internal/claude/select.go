@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 
@@ -16,14 +17,15 @@ import (
 // New is the Claude Backend on the Route the user has: the API Route when
 // the SDK's credential chain yields a credential, else the Claude Code Route
 // when claude is on PATH. Only a missing credential falls through; any other
-// API Route failure surfaces from Ask.
+// API Route failure surfaces from Ask. Either Route takes HOWHUH_MODEL.
 func New() core.Backend {
-	api := NewAPI()
+	model := os.Getenv("HOWHUH_MODEL")
+	api := NewAPI(model)
 	if !api.noCredential() {
 		return api
 	}
 	if _, err := exec.LookPath("claude"); err == nil {
-		return NewCode()
+		return NewCode(model)
 	}
 	return noRoute{}
 }

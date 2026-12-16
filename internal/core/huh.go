@@ -62,7 +62,7 @@ func explain(ctx context.Context, b Backend, p Process, prog, cmd string, w io.W
 		return fail(p, prog, &Error{What: "couldn't render the explanation.", Detail: err.Error()})
 	}
 	if cutOff {
-		say(p, faint, "(explanation cut off)")
+		say(p, "(explanation cut off)")
 		return 1
 	}
 	return 0

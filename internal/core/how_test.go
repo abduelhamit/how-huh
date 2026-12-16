@@ -1,8 +1,6 @@
 package core_test
 
 import (
-	"bytes"
-	"context"
 	_ "embed"
 	"encoding/json"
 	"os"
@@ -20,16 +18,7 @@ var howPrompt string
 // runHow runs How the way main does, on a non-TTY stdin holding stdin.
 func runHow(t *testing.T, b *fakeBackend, tools []string, stdin string, args ...string) result {
 	t.Helper()
-	var out, errb bytes.Buffer
-	code := core.How(context.Background(), b, core.Process{
-		Stdin:  strings.NewReader(stdin),
-		Stdout: &out,
-		Stderr: &errb,
-		Env:    zshEnglish,
-		OS:     "macOS 15.5",
-		Tools:  tools,
-	}, args)
-	return result{code, out.String(), errb.String(), b.calls}
+	return run(t, core.How, b, core.Process{Stdin: strings.NewReader(stdin), Env: zshEnglish, Tools: tools}, args)
 }
 
 func TestHowPrintsTheBareCommand(t *testing.T) {
@@ -122,7 +111,7 @@ func TestNoCommandSaysSoAndExits1(t *testing.T) {
 }
 
 func TestBareHowOnATTYAsksForTheTask(t *testing.T) {
-	r := runAtPrompt(t, core.How, &fakeBackend{answer: `{"command":"date -u"}`}, "utc time", "\r")
+	r := run(t, core.How, &fakeBackend{answer: `{"command":"date -u"}`}, onATTY, nil, "utc time", "\r")
 	if r.code != 0 {
 		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
 	}

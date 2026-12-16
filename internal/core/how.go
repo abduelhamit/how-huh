@@ -155,7 +155,7 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 				fail(p, "how", err)
 				continue
 			}
-			say(p, faint, "Copied to the clipboard.")
+			say(p, "Copied to the clipboard.")
 			offerWrapper(p)
 			return 0 // like Run it, Copy is the end: How has done its job
 		case "revise":
@@ -205,7 +205,7 @@ func run(p Process, cmd string) int {
 	if ws, ok := c.ProcessState.Sys().(syscall.WaitStatus); ok && ws.Signaled() {
 		code = 128 + int(ws.Signal()) // as shells report it
 	}
-	say(p, faint, fmt.Sprintf("Exit code %d.", code))
+	say(p, fmt.Sprintf("Exit code %d.", code))
 	return code
 }
 

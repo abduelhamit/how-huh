@@ -2,9 +2,9 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"errors"
-	"os"
 	"strings"
 
 	"github.com/anthropics/anthropic-sdk-go/v2"
@@ -15,23 +15,18 @@ import (
 // API is the API Route: the SDK's default credential chain, never a
 // credential of our own.
 type API struct {
-	client   anthropic.Client
-	model    anthropic.Model
-	override string // HOWHUH_MODEL, named in the model-not-found hint
+	client anthropic.Client
+	model  string // HOWHUH_MODEL, named in the model-not-found hint; empty means Haiku
 }
 
-// NewAPI builds the API Route with Haiku, or HOWHUH_MODEL verbatim.
-func NewAPI() *API {
-	a := &API{client: anthropic.NewClient(), model: anthropic.ModelClaudeHaiku5_5, override: os.Getenv("HOWHUH_MODEL")}
-	if a.override != "" {
-		a.model = anthropic.Model(a.override)
-	}
-	return a
+// NewAPI builds the API Route with model verbatim, or Haiku when it's empty.
+func NewAPI(model string) *API {
+	return &API{client: anthropic.NewClient(), model: model}
 }
 
 func (a *API) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
 	params := anthropic.MessageNewParams{
-		Model: a.model,
+		Model: cmp.Or(a.model, anthropic.ModelClaudeHaiku5_5),
 		// Huh's explanations and How's commands take a few hundred tokens; the
 		// rest leaves room for the adaptive thinking that low effort may still do.
 		MaxTokens: 2048,
@@ -82,8 +77,8 @@ func (a *API) error(err error) *core.Error {
 	}
 	if ae.StatusCode == 404 && ae.Type() == anthropic.ErrorTypeNotFoundError {
 		e.Next = "Set HOWHUH_MODEL to a model your account or gateway allows."
-		if a.override != "" {
-			e.Next = "HOWHUH_MODEL is `" + a.override + "`; unset it or pick a model your credential can use."
+		if a.model != "" {
+			e.Next = "HOWHUH_MODEL is `" + a.model + "`; unset it or pick a model your credential can use."
 		}
 	}
 	return e

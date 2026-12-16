@@ -5,22 +5,10 @@ import (
 	"context"
 	"os"
 
-	"github.com/charmbracelet/x/term"
-
 	"github.com/abduelhamit/how-huh/internal/claude"
 	"github.com/abduelhamit/how-huh/internal/core"
 )
 
 func main() {
-	os.Exit(core.Huh(context.Background(), claude.New(), core.Process{
-		Stdin:     os.Stdin,
-		StdinTTY:  term.IsTerminal(os.Stdin.Fd()),
-		StdoutTTY: term.IsTerminal(os.Stdout.Fd()),
-		StderrTTY: term.IsTerminal(os.Stderr.Fd()),
-		Stdout:    os.Stdout,
-		Stderr:    os.Stderr,
-		Env:       os.Environ(),
-		OS:        core.DetectOS(),
-		Dark:      core.DarkBackground,
-	}, os.Args[1:]))
+	os.Exit(core.Huh(context.Background(), claude.New(), core.OSProcess(), os.Args[1:]))
 }

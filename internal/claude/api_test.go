@@ -70,7 +70,7 @@ func TestAPIRouteSendsHaikuAtLowEffort(t *testing.T) {
 	reqs := stubAPI(t, reply{200, okReply})
 	t.Setenv("ANTHROPIC_MODEL", "claude-opus-5-5") // not a fallback
 
-	answer, err := claude.NewAPI().Ask(context.Background(), "SYSTEM", "USER", nil)
+	answer, err := claude.NewAPI("").Ask(context.Background(), "SYSTEM", "USER", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestHOWHUH_MODELOverridesTheModelVerbatim(t *testing.T) {
 	reqs := stubAPI(t, reply{200, okReply})
 	t.Setenv("HOWHUH_MODEL", "my-gateway/Claude Sonnet")
 
-	if _, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil); err != nil {
+	if _, err := claude.New().Ask(context.Background(), "S", "U", nil); err != nil {
 		t.Fatal(err)
 	}
 	if got := (*reqs)[0]["model"]; got != "my-gateway/Claude Sonnet" {
@@ -127,13 +127,9 @@ func TestOtherAPIErrorsShowTheMessageWithNoNextStep(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stubAPI(t, reply{401, tt.body})
-			t.Setenv("HOWHUH_MODEL", "nope")
 
-			_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
-			var e *core.Error
-			if !errors.As(err, &e) {
-				t.Fatalf("err = %v (%T), want *core.Error", err, err)
-			}
+			_, err := claude.NewAPI("nope").Ask(context.Background(), "S", "U", nil)
+			e := as[*core.Error](t, err)
 			if e.What != "couldn't get an answer from the Anthropic API." {
 				t.Errorf("What = %q", e.What)
 			}
@@ -161,15 +157,10 @@ func TestModelNotFoundSuggestsHOWHUH_MODEL(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			stubAPI(t, reply{404, notFound})
-			t.Setenv("HOWHUH_MODEL", tt.model)
 
-			_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
-			var e *core.Error
-			if !errors.As(err, &e) {
-				t.Fatalf("err = %v (%T), want *core.Error", err, err)
-			}
+			_, err := claude.NewAPI(tt.model).Ask(context.Background(), "S", "U", nil)
 			want := core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: "model: nope", Next: tt.next}
-			if *e != want {
+			if e := as[*core.Error](t, err); *e != want {
 				t.Errorf("err = %+v\nwant  %+v", *e, want)
 			}
 		})
@@ -180,10 +171,9 @@ const effortUnsupported = `{"type":"error","error":{"type":"invalid_request_erro
 
 func TestEffortUnsupportedIsRetriedOnceWithoutEffort(t *testing.T) {
 	reqs := stubAPI(t, reply{400, effortUnsupported}, reply{200, okReply})
-	t.Setenv("HOWHUH_MODEL", "claude-3-5-haiku")
 	schema := map[string]any{"type": "object"}
 
-	answer, err := claude.NewAPI().Ask(context.Background(), "S", "U", schema)
+	answer, err := claude.NewAPI("claude-3-5-haiku").Ask(context.Background(), "S", "U", schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,9 +198,8 @@ func TestEffortUnsupportedIsRetriedOnceWithoutEffort(t *testing.T) {
 func TestEffortRetryFailingShowsTheRetrysError(t *testing.T) {
 	reqs := stubAPI(t, reply{400, effortUnsupported}, reply{404, notFound})
 
-	_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
-	var e *core.Error
-	if !errors.As(err, &e) || e.Detail != "model: nope" {
+	_, err := claude.NewAPI("").Ask(context.Background(), "S", "U", nil)
+	if e := as[*core.Error](t, err); e.Detail != "model: nope" {
 		t.Errorf("err = %v, want the retry's 404", err)
 	}
 	if len(*reqs) != 2 {
@@ -221,7 +210,7 @@ func TestEffortRetryFailingShowsTheRetrysError(t *testing.T) {
 func TestOtherBadRequestsAreNotRetried(t *testing.T) {
 	reqs := stubAPI(t, reply{400, `{"type":"error","error":{"type":"invalid_request_error","message":"output_config: Extra inputs are not permitted"},"request_id":"req_1"}`})
 
-	if _, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil); err == nil {
+	if _, err := claude.NewAPI("").Ask(context.Background(), "S", "U", nil); err == nil {
 		t.Fatal("no error")
 	}
 	if len(*reqs) != 1 {
@@ -238,7 +227,7 @@ func TestAPIRouteSendsTheSchemaAsTheOutputFormat(t *testing.T) {
 	var schema map[string]any
 	json.Unmarshal([]byte(commandSchema), &schema)
 
-	answer, err := claude.NewAPI().Ask(context.Background(), "S", "U", schema)
+	answer, err := claude.NewAPI("").Ask(context.Background(), "S", "U", schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -263,6 +252,16 @@ func jsonEqual(t *testing.T, a, b string) bool {
 	return reflect.DeepEqual(x, y)
 }
 
+// as returns err as an E, failing the test unless it is one.
+func as[E error](t *testing.T, err error) E {
+	t.Helper()
+	e, ok := errors.AsType[E](err)
+	if !ok {
+		t.Fatalf("err = %v (%T), want %T", err, err, e)
+	}
+	return e
+}
+
 func TestRefusalIsACoreRefusal(t *testing.T) {
 	tests := []struct{ name, stopDetails, want string }{
 		{"with explanation", `{"type":"refusal","category":"cyber","explanation":"I can't help with that."}`, "I can't help with that."},
@@ -273,12 +272,8 @@ func TestRefusalIsACoreRefusal(t *testing.T) {
 			stubAPI(t, reply{200, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
 "content":[],"stop_reason":"refusal","stop_sequence":null,"stop_details":` + tt.stopDetails + `,"usage":{"input_tokens":1,"output_tokens":1}}`})
 
-			_, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
-			var r *core.Refusal
-			if !errors.As(err, &r) {
-				t.Fatalf("err = %v (%T), want *core.Refusal", err, err)
-			}
-			if r.Text != tt.want {
+			_, err := claude.NewAPI("").Ask(context.Background(), "S", "U", nil)
+			if r := as[*core.Refusal](t, err); r.Text != tt.want {
 				t.Errorf("Text = %q, want %q", r.Text, tt.want)
 			}
 		})
@@ -290,7 +285,7 @@ func TestMaxTokensReturnsThePartialAnswerAndErrCutOff(t *testing.T) {
 "content":[{"type":"text","text":"Lists fi"}],
 "stop_reason":"max_tokens","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":1,"output_tokens":1}}`})
 
-	answer, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
+	answer, err := claude.NewAPI("").Ask(context.Background(), "S", "U", nil)
 	if !errors.Is(err, core.ErrCutOff) {
 		t.Errorf("err = %v, want core.ErrCutOff", err)
 	}

@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -19,14 +20,10 @@ type Code struct {
 	model string
 }
 
-// NewCode builds the Claude Code Route with the alias haiku, or HOWHUH_MODEL
-// verbatim.
-func NewCode() *Code {
-	c := &Code{model: "haiku"}
-	if m := os.Getenv("HOWHUH_MODEL"); m != "" {
-		c.model = m
-	}
-	return c
+// NewCode builds the Claude Code Route with model verbatim, or the alias
+// haiku when it's empty.
+func NewCode(model string) *Code {
+	return &Code{model: cmp.Or(model, "haiku")}
 }
 
 func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
@@ -127,18 +124,14 @@ func codeError(detail string) *core.Error {
 		Next: "Check that `claude` works on its own, or set ANTHROPIC_API_KEY to use the Anthropic API instead."}
 }
 
-// env is ours, with Claude Code's own retries capped and without
-// CLAUDE_CODE_EFFORT_LEVEL, which would override --effort.
+// env is ours, without CLAUDE_CODE_EFFORT_LEVEL, which would override
+// --effort, and with Claude Code's own retries capped: exec keeps the last
+// value of a key.
 //
 // shortcut: other inherited CLAUDE_CODE_* variables pass through, as Bedrock
 // and Vertex config lives in them, even when How runs inside a Claude Code
 // session; strip more of them if one turns out to change an answer.
 func env() []string {
-	var e []string
-	for _, kv := range os.Environ() {
-		if k, _, _ := strings.Cut(kv, "="); k != "CLAUDE_CODE_EFFORT_LEVEL" && k != "CLAUDE_CODE_MAX_RETRIES" {
-			e = append(e, kv)
-		}
-	}
+	e := slices.DeleteFunc(os.Environ(), func(kv string) bool { return strings.HasPrefix(kv, "CLAUDE_CODE_EFFORT_LEVEL=") })
 	return append(e, "CLAUDE_CODE_MAX_RETRIES=2")
 }

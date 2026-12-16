@@ -1,13 +1,10 @@
 package core_test
 
 import (
-	"bytes"
-	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/charmbracelet/x/ansi"
 
@@ -25,40 +22,10 @@ const (
 )
 
 // runMenu runs How on a terminal, with task as its argument, and types each
-// of keys into the form that's up, pausing so each lands in its own form.
+// of keys into the form that's up.
 func runMenu(t *testing.T, b *fakeBackend, env []string, keys ...string) result {
 	t.Helper()
-	return runMenuWith(t, b, true, env, []string{"list files by size"}, keys...)
-}
-
-// runMenuWith runs How with stdin on a terminal, as runMenu does, with args
-// and the given stdout.
-func runMenuWith(t *testing.T, b *fakeBackend, stdoutTTY bool, env, args []string, keys ...string) result {
-	t.Helper()
-	return runMenuAs(t, b, core.Process{StdoutTTY: stdoutTTY, Env: env, OS: "macOS 15.5"}, args, keys...)
-}
-
-// runMenuAs runs How as p, with stdin on a terminal, as runMenu does, and types
-// keys into it.
-func runMenuAs(t *testing.T, b *fakeBackend, p core.Process, args []string, keys ...string) result {
-	t.Helper()
-	// A file, not an io.Pipe: bubbletea can only stop reading a file when a
-	// form ends, so an io.Pipe's reader would eat the next form's keys.
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pr.Close(); pw.Close() })
-	go func() {
-		for _, k := range keys {
-			time.Sleep(150 * time.Millisecond)
-			pw.WriteString(k)
-		}
-	}()
-	var out, errb bytes.Buffer
-	p.Stdin, p.StdinTTY, p.Stdout, p.Stderr = pr, true, &out, &errb
-	code := core.How(context.Background(), b, p, args)
-	return result{code, out.String(), errb.String(), b.calls}
+	return run(t, core.How, b, core.Process{StdinTTY: true, StdoutTTY: true, Env: env}, []string{"list files by size"}, keys...)
 }
 
 func TestMenuShowsOnStderrOnlyWithATTYStdinAndStdout(t *testing.T) {
@@ -73,12 +40,11 @@ func TestMenuShowsOnStderrOnlyWithATTYStdinAndStdout(t *testing.T) {
 	}
 
 	// A TTY stdout alone isn't enough: piped input gets the bare command.
-	var out, errb bytes.Buffer
-	code := core.How(context.Background(), &fakeBackend{answer: `{"command":"ls -lS"}`}, core.Process{
-		Stdin: strings.NewReader(""), StdoutTTY: true, Stdout: &out, Stderr: &errb, Env: zshEnglish,
+	r = run(t, core.How, &fakeBackend{answer: `{"command":"ls -lS"}`}, core.Process{
+		Stdin: strings.NewReader(""), StdoutTTY: true, Env: zshEnglish,
 	}, []string{"list files by size"})
-	if code != 0 || out.String() != "ls -lS\n" || errb.String() != "" {
-		t.Errorf("piped stdin: exit %d, stdout %q, stderr %q; want the bare command", code, out.String(), errb.String())
+	if r.code != 0 || r.stdout != "ls -lS\n" || r.stderr != "" {
+		t.Errorf("piped stdin: exit %d, stdout %q, stderr %q; want the bare command", r.code, r.stdout, r.stderr)
 	}
 }
 
@@ -91,33 +57,6 @@ func TestCancelEscOrCtrlCInTheMenuRunsNothingAndExits130(t *testing.T) {
 				t.Errorf("exit %d, stdout %q, %d calls; want 130, nothing run, 1 call", r.code, r.stdout, len(r.calls))
 			}
 		})
-	}
-}
-
-func TestCtrlCWhileHowWaitsCancelsTheRequestAndExits130(t *testing.T) {
-	hung := funcBackend(func(ctx context.Context) (string, error) {
-		select {
-		case <-ctx.Done():
-		case <-time.After(3 * time.Second): // fail the test rather than hang it
-		}
-		return "", ctx.Err()
-	})
-	pr, pw, err := os.Pipe()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { pr.Close(); pw.Close() })
-	go func() {
-		time.Sleep(200 * time.Millisecond)
-		pw.WriteString("\x03")
-	}()
-	var out, errb bytes.Buffer
-	start := time.Now()
-	code := core.How(context.Background(), hung, core.Process{
-		Stdin: pr, StdinTTY: true, StderrTTY: true, Stdout: &out, Stderr: &errb, Env: zshEnglish,
-	}, []string{"list files"})
-	if code != 130 || out.String() != "" || time.Since(start) > 2*time.Second {
-		t.Errorf("exit %d, stdout %q after %v; want 130 and nothing, at once", code, out.String(), time.Since(start))
 	}
 }
 
@@ -262,7 +201,7 @@ func TestUnderTheWrapperPutOnPromptWritesOnlyTheCommandToStdout(t *testing.T) {
 		{answer: "Lists files, biggest first."},
 		{answer: `{"command":"ls -lhS"}`},
 	}}
-	r := runMenuWith(t, b, false, zshWrapped, []string{"list files by size"},
+	r := run(t, core.How, b, core.Process{StdinTTY: true, Env: zshWrapped}, []string{"list files by size"},
 		pickExplain, pickRevise, "human-readable\r", pickRun)
 	if r.code != 0 || r.stdout != "ls -lhS\n" || len(r.calls) != 3 {
 		t.Fatalf("exit %d, stdout %q, %d calls; want 0, only the command, 3 calls; stderr:\n%s", r.code, r.stdout, len(r.calls), ansi.Strip(r.stderr))
@@ -291,7 +230,7 @@ func TestUnderTheWrapperOnlyTheCommandGoesToStdout(t *testing.T) {
 		"error":        {&fakeBackend{err: &core.Error{What: "couldn't get an answer from Claude Code."}}, []string{"list files"}, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
-			r := runMenuWith(t, tt.b, false, zshWrapped, tt.args)
+			r := run(t, core.How, tt.b, core.Process{StdinTTY: true, Env: zshWrapped}, tt.args)
 			if r.code != tt.code || r.stdout != "" || r.stderr == "" {
 				t.Errorf("exit %d, stdout %q, stderr %q; want %d, all on stderr", r.code, r.stdout, r.stderr, tt.code)
 			}
@@ -302,7 +241,7 @@ func TestUnderTheWrapperOnlyTheCommandGoesToStdout(t *testing.T) {
 func TestUnderTheWrapperTheContextShellIsTheWrappers(t *testing.T) {
 	env := []string{"HOWHUH_WRAPPER=fish", "SHELL=/bin/zsh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
 	b := &fakeBackend{replies: []reply{{answer: `{"command":"ls -lS"}`}, {answer: "Lists files."}}}
-	r := runMenuWith(t, b, false, env, []string{"list files by size"}, pickExplain, pickCancel)
+	r := run(t, core.How, b, core.Process{StdinTTY: true, Env: env}, []string{"list files by size"}, pickExplain, pickCancel)
 	if len(r.calls) != 2 {
 		t.Fatalf("%d calls, want How's and Explain's; stderr:\n%s", len(r.calls), ansi.Strip(r.stderr))
 	}

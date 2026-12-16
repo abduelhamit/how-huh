@@ -25,8 +25,7 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y tmux zsh fish
       - if: runner.os == 'macOS'
         run: brew install tmux fish bash
-      - run: go vet ./...
-      - run: go vet -tags eval ./... # compiles the eval without running it
+      - run: go vet -tags eval ./... # all of it, and compiles the eval without running it
       - run: go test ./...
 
   govulncheck:

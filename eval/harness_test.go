@@ -130,7 +130,11 @@ func runOnce(ctx context.Context, b core.Backend, grader core.Backend, c evalCas
 	p := core.Process{Stdin: strings.NewReader(""), Stdout: &stdout, Stderr: &stderr, Env: env, OS: c.OS, Tools: c.Tools}
 
 	if c.Cmd == "huh" {
-		return runHuh(ctx, b, grader, c, p, &stdout, &stderr)
+		rec := &recorder{Backend: b}
+		if code := core.Huh(ctx, rec, p, []string{c.Text}); code != 0 {
+			return stderr.String(), fmt.Sprintf("exit %d", code), nil
+		}
+		return grade(ctx, grader, c, rec.user, stdout.String())
 	}
 
 	code := 0
@@ -196,31 +200,28 @@ func (r *recorder) Ask(ctx context.Context, system, user string, schema map[stri
 	return r.Backend.Ask(ctx, system, user, schema)
 }
 
-func runHuh(ctx context.Context, b, grader core.Backend, c evalCase, p core.Process, stdout, stderr *strings.Builder) (answer, reason string, drift []string) {
-	rec := &recorder{Backend: b}
-	if code := core.Huh(ctx, rec, p, []string{c.Text}); code != 0 {
-		return stderr.String(), fmt.Sprintf("exit %d", code), nil
-	}
-	answer = stdout.String()
+// grade has the grader judge Huh's answer to the user message by c's rubric,
+// and returns what runOnce does.
+func grade(ctx context.Context, grader core.Backend, c evalCase, user, answer string) (string, string, []string) {
 	reply, err := grader.Ask(ctx, graderPrompt,
-		"<input>\n"+rec.user+"\n</input>\n<rubric>\n"+c.Rubric+"\n</rubric>\n<answer>\n"+answer+"</answer>", gradeSchema)
-	var grade struct {
+		"<input>\n"+user+"\n</input>\n<rubric>\n"+c.Rubric+"\n</rubric>\n<answer>\n"+answer+"</answer>", gradeSchema)
+	var verdict struct {
 		Pass         bool     `json:"pass"`
 		HardFailures []string `json:"hard_failures"`
 		Drift        []string `json:"drift"`
 	}
 	if err == nil {
-		err = json.Unmarshal([]byte(reply), &grade)
+		err = json.Unmarshal([]byte(reply), &verdict)
 	}
 	switch {
 	case err != nil:
 		return answer, "grader: " + err.Error(), nil
-	case len(grade.HardFailures) > 0:
-		return answer, strings.Join(grade.HardFailures, "; "), grade.Drift
-	case !grade.Pass:
-		return answer, "the grader failed it without naming a hard failure", grade.Drift
+	case len(verdict.HardFailures) > 0:
+		return answer, strings.Join(verdict.HardFailures, "; "), verdict.Drift
+	case !verdict.Pass:
+		return answer, "the grader failed it without naming a hard failure", verdict.Drift
 	}
-	return answer, "", grade.Drift
+	return answer, "", verdict.Drift
 }
 
 // summary is the Markdown report for the job summary. A case passes when all

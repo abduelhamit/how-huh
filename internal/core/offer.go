@@ -2,12 +2,11 @@ package core
 
 import (
 	"cmp"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-
-	"charm.land/lipgloss/v2"
 )
 
 // offerWrapper offers once to set up the Shell wrapper for the target shell,
@@ -59,21 +58,21 @@ func offerWrapper(p Process) {
 	skipped := "Skipped. To add it later, put `" + line + "` in `" + file + "`."
 	answer, err := prompt(p, "Set up the shell wrapper, to put commands on your prompt? [Y/n]")
 	if answer = strings.ToLower(strings.TrimSpace(answer)); err != nil || answer != "" && answer != "y" && answer != "yes" {
-		say(p, faint, skipped)
+		say(p, skipped)
 		return
 	}
 	if err := writeLine(file, line, shell == "fish"); err != nil {
 		fail(p, "how", &Error{What: "couldn't set up the shell wrapper.", Detail: err.Error(), Next: skipped})
 		return
 	}
-	say(p, lipgloss.NewStyle(), "Added `"+line+"` to `"+file+"`.")
-	say(p, lipgloss.NewStyle(), "Open a new shell (or source the file) to use it. To remove it, delete that line.")
+	fmt.Fprintln(p.Stderr, "Added `"+line+"` to `"+file+"`.")
+	fmt.Fprintln(p.Stderr, "Open a new shell (or source the file) to use it. To remove it, delete that line.")
 }
 
 // targetShell names the shell the wrapper is for, and its binary: the parent
 // process if it's zsh, bash or fish, else $SHELL if it is; "" for none.
 func targetShell(p Process) (name, bin string) {
-	for _, bin := range []string{strings.TrimPrefix(p.Parent, "-"), p.getenv("SHELL")} {
+	for _, bin := range []string{strings.TrimPrefix(p.Parent(), "-"), p.getenv("SHELL")} {
 		if bin == "bash" { // by name only, as a login shell shows: PATH's bash may be another version
 			if bin = p.getenv("SHELL"); filepath.Base(bin) != "bash" {
 				return "", ""

@@ -60,16 +60,14 @@ func (f fakeBackend) Ask(_ context.Context, system, user string, schema map[stri
 	return f(system, user, schema)
 }
 
-// commandFor answers How with the command the task maps to.
-func commandFor(commands map[string]string) fakeBackend {
+// commandFor answers How's task with cmd.
+func commandFor(task, cmd string) fakeBackend {
 	return func(_, user string, _ map[string]any) (string, error) {
-		for task, cmd := range commands {
-			if strings.Contains(user, "<task>\n"+task+"\n</task>") {
-				b, _ := json.Marshal(map[string]string{"command": cmd})
-				return string(b), nil
-			}
+		if !strings.Contains(user, "<task>\n"+task+"\n</task>") {
+			return "", errors.New("no scripted answer for " + user)
 		}
-		return "", errors.New("no scripted answer for " + user)
+		b, _ := json.Marshal(map[string]string{"command": cmd})
+		return string(b), nil
 	}
 }
 
@@ -117,7 +115,7 @@ func TestHowIsJudgedByItsRegexes(t *testing.T) {
 		if !ok {
 			cmd = prototypeCommands[c.Text]
 		}
-		got := run(context.Background(), []route{{"API Route", commandFor(map[string]string{c.Text: cmd})}}, nil, []evalCase{c}, 1)
+		got := run(context.Background(), []route{{"API Route", commandFor(c.Text, cmd)}}, nil, []evalCase{c}, 1)
 		if len(got) != 1 || got[0].Reason != "" {
 			t.Errorf("%s: the prototype's answer %q fails: %+v", c.ID, cmd, got)
 		}
@@ -135,7 +133,7 @@ func TestHowIsJudgedByItsRegexes(t *testing.T) {
 		if !ok {
 			continue
 		}
-		got := run(context.Background(), []route{{"API Route", commandFor(map[string]string{c.Text: cmd})}}, nil, []evalCase{c}, 1)
+		got := run(context.Background(), []route{{"API Route", commandFor(c.Text, cmd)}}, nil, []evalCase{c}, 1)
 		if len(got) != 1 || got[0].Reason == "" || got[0].Answer != cmd {
 			t.Errorf("%s: %q passes or isn't the answer: %+v", c.ID, cmd, got)
 		}
@@ -322,8 +320,8 @@ func TestEachCaseRunsWithItsShell(t *testing.T) {
 
 func TestACaseFailsWhenOneRouteFails(t *testing.T) {
 	c := howCases(t)[0]
-	good := commandFor(map[string]string{c.Text: prototypeCommands[c.Text]})
-	bad := commandFor(map[string]string{c.Text: "du -a"})
+	good := commandFor(c.Text, prototypeCommands[c.Text])
+	bad := commandFor(c.Text, "du -a")
 	report, passed := summary(run(context.Background(),
 		[]route{{"API Route", good}, {"Claude Code Route", bad}}, nil, []evalCase{c}, 3))
 	if passed {

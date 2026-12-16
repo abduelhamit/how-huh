@@ -2,7 +2,6 @@ package claude_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -44,7 +43,6 @@ func stubClaude(t *testing.T) stub {
 	s.write(t, "stderr", "")
 	s.write(t, "exit", "0")
 	t.Setenv("PATH", s.dir+":/usr/bin:/bin")
-	t.Setenv("HOWHUH_MODEL", "")
 	return s
 }
 
@@ -71,7 +69,7 @@ func (s stub) argv(t *testing.T) []string {
 func TestClaudeCodeRouteRunsTheHardenedInvocation(t *testing.T) {
 	s := stubClaude(t)
 
-	answer, err := claude.NewCode().Ask(context.Background(), "SYSTEM\nline 2", "USER", nil)
+	answer, err := claude.NewCode("").Ask(context.Background(), "SYSTEM\nline 2", "USER", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,11 +86,12 @@ func TestClaudeCodeRouteRunsTheHardenedInvocation(t *testing.T) {
 
 func TestClaudeCodeRoutePassesTheSchemaAndHOWHUH_MODEL(t *testing.T) {
 	s := stubClaude(t)
+	noCredentials(t)
 	t.Setenv("HOWHUH_MODEL", "claude-sonnet-5-5[1m]")
 	s.write(t, "reply", `{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"command":"ls -la"}}`)
 	schema := map[string]any{"type": "object"}
 
-	answer, err := claude.NewCode().Ask(context.Background(), "S", "U", schema)
+	answer, err := claude.New().Ask(context.Background(), "S", "U", schema)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,12 +115,8 @@ func TestMissingStructuredOutputIsNoCommand(t *testing.T) {
 			s := stubClaude(t)
 			s.write(t, "reply", tt.reply)
 
-			_, err := claude.NewCode().Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
-			var r *core.Refusal
-			if !errors.As(err, &r) {
-				t.Fatalf("err = %v (%T), want *core.Refusal", err, err)
-			}
-			if r.Text != "I can't help with that." {
+			_, err := claude.NewCode("").Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
+			if r := as[*core.Refusal](t, err); r.Text != "I can't help with that." {
 				t.Errorf("Text = %q, want result", r.Text)
 			}
 		})
@@ -147,13 +142,9 @@ func TestIsErrorIsAFailureWhateverTheSubtype(t *testing.T) {
 			s.write(t, "reply", tt.reply)
 			s.write(t, "exit", tt.exit)
 
-			_, err := claude.NewCode().Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
-			var e *core.Error
-			if !errors.As(err, &e) {
-				t.Fatalf("err = %v (%T), want *core.Error", err, err)
-			}
+			_, err := claude.NewCode("").Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
 			want := core.Error{What: "couldn't get an answer from Claude Code.", Detail: tt.detail, Next: ccNext}
-			if *e != want {
+			if e := as[*core.Error](t, err); *e != want {
 				t.Errorf("err = %+v\nwant  %+v", *e, want)
 			}
 		})
@@ -166,14 +157,10 @@ func TestOutputThatIsNotJSONShowsStderrAndTheExitCode(t *testing.T) {
 	s.write(t, "stderr", "error: unknown option '--safe-mode'\n")
 	s.write(t, "exit", "3")
 
-	_, err := claude.NewCode().Ask(context.Background(), "S", "U", nil)
-	var e *core.Error
-	if !errors.As(err, &e) {
-		t.Fatalf("err = %v (%T), want *core.Error", err, err)
-	}
+	_, err := claude.NewCode("").Ask(context.Background(), "S", "U", nil)
 	want := core.Error{What: "couldn't get an answer from Claude Code.",
 		Detail: "error: unknown option '--safe-mode'\nexit code 3", Next: ccNext}
-	if *e != want {
+	if e := as[*core.Error](t, err); *e != want {
 		t.Errorf("err = %+v\nwant  %+v", *e, want)
 	}
 }
@@ -194,7 +181,7 @@ func TestClaudeCodeRouteForcesRetriesDropsEffortAndKeepsStdinOut(t *testing.T) {
 	os.Stdin = r
 	t.Cleanup(func() { os.Stdin = stdin; r.Close() })
 
-	if _, err := claude.NewCode().Ask(context.Background(), "S", "U", nil); err != nil {
+	if _, err := claude.NewCode("").Ask(context.Background(), "S", "U", nil); err != nil {
 		t.Fatal(err)
 	}
 	env := "\n" + s.read(t, "env")
@@ -222,13 +209,9 @@ func TestClaudeCodeBelowTheFloorFailsBeforeAsking(t *testing.T) {
 			s := stubClaude(t)
 			s.write(t, "version", tt.version)
 
-			_, err := claude.NewCode().Ask(context.Background(), "S", "U", nil)
-			var e *core.Error
-			if !errors.As(err, &e) {
-				t.Fatalf("err = %v (%T), want *core.Error", err, err)
-			}
+			_, err := claude.NewCode("").Ask(context.Background(), "S", "U", nil)
 			want := core.Error{What: tt.what, Detail: tt.detail, Next: "Run `claude update`, or set ANTHROPIC_API_KEY."}
-			if *e != want {
+			if e := as[*core.Error](t, err); *e != want {
 				t.Errorf("err = %+v\nwant  %+v", *e, want)
 			}
 			if got := s.read(t, "calls"); got != "--version\n" {
@@ -243,7 +226,7 @@ func TestClaudeCodeVersionIsCheckedBeforeEachCall(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			s := stubClaude(t)
 			s.write(t, "version", version)
-			c := claude.NewCode()
+			c := claude.NewCode("")
 
 			for range 2 {
 				if _, err := c.Ask(context.Background(), "S", "U", nil); err != nil {
@@ -259,9 +242,8 @@ func TestClaudeCodeVersionIsCheckedBeforeEachCall(t *testing.T) {
 
 func TestAnUnencodableSchemaIsAClaudeCodeRouteError(t *testing.T) {
 	stubClaude(t)
-	_, err := claude.NewCode().Ask(context.Background(), "S", "U", map[string]any{"type": make(chan int)})
-	var e *core.Error
-	if !errors.As(err, &e) || e.What != "couldn't get an answer from Claude Code." {
+	_, err := claude.NewCode("").Ask(context.Background(), "S", "U", map[string]any{"type": make(chan int)})
+	if e := as[*core.Error](t, err); e.What != "couldn't get an answer from Claude Code." {
 		t.Errorf("err = %#v, want the Claude Code Route's *core.Error", err)
 	}
 }

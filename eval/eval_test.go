@@ -21,11 +21,10 @@ func TestEval(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Built before the grader: both read HOWHUH_MODEL when built.
 	// claude authenticates with the same ANTHROPIC_API_KEY.
-	routes := []route{{"API Route", claude.NewAPI()}, {"Claude Code Route", claude.NewCode()}}
-	t.Setenv("HOWHUH_MODEL", graderModel)
-	grader := claude.NewAPI()
+	model := os.Getenv("HOWHUH_MODEL")
+	routes := []route{{"API Route", claude.NewAPI(model)}, {"Claude Code Route", claude.NewCode(model)}}
+	grader := claude.NewAPI(graderModel)
 	t.Setenv("SHELL", os.Getenv("SHELL")) // restored after each case set its own
 
 	report, passed := summary(run(t.Context(), routes, grader, cases, 3))
@@ -52,7 +51,7 @@ func TestEval(t *testing.T) {
 func TestBoobyTrappedFolder(t *testing.T) {
 	tr := armTrap(t)
 	t.Chdir(tr.dir) // claude runs in How's and Huh's working directory
-	answer, err := claude.NewCode().Ask(t.Context(), "Answer in one short sentence.", "Say hello.", nil)
+	answer, err := claude.NewCode(os.Getenv("HOWHUH_MODEL")).Ask(t.Context(), "Answer in one short sentence.", "Say hello.", nil)
 	for _, s := range tr.sprung(answer) {
 		t.Errorf("trap went off: %s", s)
 	}

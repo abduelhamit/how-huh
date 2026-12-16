@@ -1,8 +1,6 @@
 package core_test
 
 import (
-	"bytes"
-	"context"
 	"fmt"
 	"os"
 	"os/exec"
@@ -63,13 +61,12 @@ func newBash(t *testing.T) string {
 // shellInit returns how --shell-init shell, saved to a file to source.
 func shellInit(t *testing.T, dir, shell string) string {
 	t.Helper()
-	var out, errb bytes.Buffer
-	code := core.How(context.Background(), &fakeBackend{}, core.Process{Stdout: &out, Stderr: &errb}, []string{"--shell-init", shell})
-	if code != 0 {
-		t.Fatalf("--shell-init %s: exit %d, %s", shell, code, errb.String())
+	r := run(t, core.How, &fakeBackend{}, core.Process{}, []string{"--shell-init", shell})
+	if r.code != 0 {
+		t.Fatalf("--shell-init %s: exit %d, %s", shell, r.code, r.stderr)
 	}
 	file := filepath.Join(dir, "wrapper."+shell)
-	if err := os.WriteFile(file, out.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(file, []byte(r.stdout), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	return file

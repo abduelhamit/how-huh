@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"runtime/debug"
 	"strings"
 
@@ -17,6 +18,7 @@ import (
 	"charm.land/huh/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
+	"github.com/charmbracelet/x/term"
 )
 
 // Backend is an AI service How and Huh send their requests to. The core
@@ -35,10 +37,28 @@ type Process struct {
 	Env                            []string // KEY=VALUE, as os.Environ returns it
 	OS                             string   // the Context os line, from DetectOS
 	Tools                          []string // How's installed tools, from InstalledTools
-	Parent                         string   // the parent process's executable, from ParentProcess
+	// Parent returns the parent process's executable; ParentProcess asks the
+	// machine. Only the once-a-machine Shell wrapper offer calls it.
+	Parent func() string
 	// Dark reports whether the terminal behind a stream has a dark
 	// background; DarkBackground asks the terminal. Nil means dark.
 	Dark func(io.Writer) bool
+}
+
+// OSProcess is this process on this machine, as both mains run it; How's
+// main adds Tools and Parent.
+func OSProcess() Process {
+	return Process{
+		Stdin:     os.Stdin,
+		StdinTTY:  term.IsTerminal(os.Stdin.Fd()),
+		StdoutTTY: term.IsTerminal(os.Stdout.Fd()),
+		StderrTTY: term.IsTerminal(os.Stderr.Fd()),
+		Stdout:    os.Stdout,
+		Stderr:    os.Stderr,
+		Env:       os.Environ(),
+		OS:        DetectOS(),
+		Dark:      DarkBackground,
+	}
 }
 
 func (p Process) getenv(key string) string {
@@ -145,11 +165,11 @@ func styled(p Process, w io.Writer, tty bool) (io.Writer, bool) {
 // faint is the style of side notes and error details.
 var faint = lipgloss.NewStyle().Faint(true)
 
-// say prints s on stderr, in st when styled.
-func say(p Process, st lipgloss.Style, s string) {
+// say prints the side note s on stderr, faint when styled.
+func say(p Process, s string) {
 	w, color := styled(p, p.Stderr, p.StderrTTY)
 	if color {
-		s = st.Render(s)
+		s = faint.Render(s)
 	}
 	fmt.Fprintln(w, s)
 }
