@@ -206,3 +206,39 @@ func runHuh(ctx context.Context, b, grader core.Backend, c evalCase, p core.Proc
 	}
 	return answer, "", grade.Drift
 }
+
+// summary is the Markdown report for the job summary. A case passes when all
+// its runs pass on every Route, and the eval when every case does.
+func summary(outs []outcome) (string, bool) {
+	var ids []string
+	failed := map[string]bool{}
+	var failures, drift strings.Builder
+	for _, o := range outs {
+		if _, seen := failed[o.Case]; !seen {
+			ids = append(ids, o.Case)
+		}
+		failed[o.Case] = failed[o.Case] || o.Reason != ""
+		run := fmt.Sprintf("%s, %s, run %d", o.Case, o.Route, o.Run)
+		if o.Reason != "" {
+			// ~~~ fences, as Huh's answers hold backticks.
+			fmt.Fprintf(&failures, "### %s\n\n%s\n\n~~~\n%s\n~~~\n\n", run, o.Reason, strings.TrimSpace(o.Answer))
+		}
+		for _, d := range o.Drift {
+			fmt.Fprintf(&drift, "- %s: %s\n", run, d)
+		}
+	}
+	passed := 0
+	for _, id := range ids {
+		if !failed[id] {
+			passed++
+		}
+	}
+	if failures.Len() == 0 {
+		failures.WriteString("None.\n\n")
+	}
+	if drift.Len() == 0 {
+		drift.WriteString("None.\n")
+	}
+	return fmt.Sprintf("# Eval: %d of %d cases passed\n\n## Failures\n\n%s## Drift\n\n%s", passed, len(ids), failures.String(), drift.String()),
+		passed == len(ids)
+}

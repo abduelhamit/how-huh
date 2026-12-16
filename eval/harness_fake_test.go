@@ -251,3 +251,40 @@ func TestHuhErrorsFailWithoutGrading(t *testing.T) {
 		t.Errorf("the grader was asked about an error")
 	}
 }
+
+func TestSummaryListsFailuresAndDrift(t *testing.T) {
+	outs := []outcome{
+		{Case: "how-a", Route: "API Route", Run: 1, Answer: "ls"},
+		{Case: "how-a", Route: "API Route", Run: 2, Answer: "ls"},
+		{Case: "how-b", Route: "API Route", Run: 1, Answer: "sed -i '' x f"},
+		{Case: "how-b", Route: "API Route", Run: 2, Answer: "sed -i x f", Reason: "doesn't match `-i ''`"},
+		{Case: "huh-c", Route: "API Route", Run: 1, Answer: "Lists.\n", Drift: []string{"adds a tip", "too long"}},
+		{Case: "huh-c", Route: "API Route", Run: 2, Answer: "huh: couldn't get an answer.\n", Reason: "exit 1"},
+		{Case: "huh-d", Route: "API Route", Run: 1, Answer: "Prints.\n", Drift: []string{"adds a tip"}},
+	}
+	got, passed := summary(outs)
+	if passed {
+		t.Error("passed with failing runs")
+	}
+	want := "# Eval: 2 of 4 cases passed\n\n" +
+		"## Failures\n\n" +
+		"### how-b, API Route, run 2\n\ndoesn't match `-i ''`\n\n~~~\nsed -i x f\n~~~\n\n" +
+		"### huh-c, API Route, run 2\n\nexit 1\n\n~~~\nhuh: couldn't get an answer.\n~~~\n\n" +
+		"## Drift\n\n" +
+		"- huh-c, API Route, run 1: adds a tip\n" +
+		"- huh-c, API Route, run 1: too long\n" +
+		"- huh-d, API Route, run 1: adds a tip\n"
+	if got != want {
+		t.Errorf("summary:\n%s\nwant:\n%s", got, want)
+	}
+}
+
+func TestSummaryPassesWhenEveryRunPasses(t *testing.T) {
+	got, passed := summary([]outcome{{Case: "how-a", Route: "API Route", Run: 1, Answer: "ls"}})
+	if !passed {
+		t.Error("failed with every run passing")
+	}
+	if want := "# Eval: 1 of 1 cases passed\n\n## Failures\n\nNone.\n\n## Drift\n\nNone.\n"; got != want {
+		t.Errorf("summary:\n%s\nwant:\n%s", got, want)
+	}
+}
