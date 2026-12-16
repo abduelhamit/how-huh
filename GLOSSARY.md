@@ -15,3 +15,15 @@ _Avoid_: explain
 **Backend**:
 An AI service that **How** and **Huh** send their requests to; Claude is the first.
 _Avoid_: provider, model
+
+**Route**:
+One way **How** and **Huh** reach a **Backend**, using a credential the user already has. The Claude **Backend** has two: the **API Route** and the **Claude Code Route**.
+_Avoid_: path, transport, connection
+
+**API Route**:
+The **Route** that calls Claude with the user's own Anthropic API credentials.
+_Avoid_: direct path
+
+**Claude Code Route**:
+The **Route** that hands the request to the user's own installed, logged-in Claude Code.
+_Avoid_: delegation, subscription login
