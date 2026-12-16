@@ -5,11 +5,9 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
-	"io"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"charm.land/huh/v2"
 	"charm.land/lipgloss/v2"
 )
 
@@ -36,47 +34,22 @@ Options:
 
 // Huh explains the command in args (or on stdin) and returns the exit code.
 func Huh(ctx context.Context, b Backend, p Process, args []string) int {
-	if len(args) == 1 {
-		switch args[0] {
-		case "--help":
-			fmt.Fprint(p.Stdout, huhUsage)
-			return 0
-		case "--version":
-			fmt.Fprintln(p.Stdout, "huh", Version())
-			return 0
-		}
-	}
-	cmd := strings.Join(args, " ")
-	switch {
-	case len(args) > 0:
-	case p.StdinTTY:
-		in, err := prompt(p, "Which command should I explain?")
-		if errors.Is(err, huh.ErrUserAborted) {
-			return 130
-		}
-		if err != nil {
-			return fail(p, "huh", &Error{What: "couldn't show the prompt.", Detail: err.Error()})
-		}
-		cmd = in
-	default:
-		in, err := io.ReadAll(p.Stdin)
-		if err != nil {
-			return fail(p, "huh", &Error{What: "couldn't read the command from stdin.", Detail: err.Error()})
-		}
-		cmd = string(in)
-	}
-	cmd = strings.TrimSpace(cmd)
+	cmd, code := input(p, "huh", huhUsage, "Which command should I explain?", args)
 	if cmd == "" {
-		fmt.Fprint(p.Stderr, huhUsage)
-		return 2
+		return code
 	}
 	answer, err := ask(ctx, b, p, huhPrompt, userMessage(p, "command", cmd), nil)
+	var refusal *Refusal
 	cutOff := errors.Is(err, ErrCutOff)
 	switch {
 	case errors.Is(err, tea.ErrInterrupted):
 		return 130
-	case errors.Is(err, ErrRefused), (err == nil || cutOff) && strings.TrimSpace(answer) == "":
-		return fail(p, "huh", &Error{What: "Claude gave no explanation for that.", Detail: strings.TrimSpace(answer), Next: "Try rephrasing the task."})
+	case errors.As(err, &refusal), (err == nil || cutOff) && strings.TrimSpace(answer) == "":
+		detail := "" // the model's text, if any
+		if refusal != nil {
+			detail = refusal.Text
+		}
+		return fail(p, "huh", &Error{What: "Claude gave no explanation for that.", Detail: detail, Next: "Try rephrasing the task."})
 	case err != nil && !cutOff:
 		return fail(p, "huh", err)
 	}
@@ -84,11 +57,12 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 		return fail(p, "huh", &Error{What: "couldn't render the explanation.", Detail: err.Error()})
 	}
 	if cutOff {
+		w, color := styled(p, p.Stderr, p.StderrTTY)
 		note := "(explanation cut off)"
-		if p.StderrTTY && p.getenv("NO_COLOR") == "" {
+		if color {
 			note = lipgloss.NewStyle().Faint(true).Render(note)
 		}
-		fmt.Fprintln(p.Stderr, note)
+		fmt.Fprintln(w, note)
 		return 1
 	}
 	return 0

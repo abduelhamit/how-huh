@@ -62,7 +62,7 @@ func runHuhWith(t *testing.T, b core.Backend, p core.Process, args ...string) re
 // Text colors of glamour's dark and light styles.
 const darkText, lightText = "38;5;252", "38;5;234"
 
-var zshEnglish = []string{"SHELL=/bin/zsh", "LANG=en_US.UTF-8"}
+var zshEnglish = []string{"SHELL=/bin/zsh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
 
 func TestArgumentsAreJoinedIntoTheCommand(t *testing.T) {
 	b := &fakeBackend{answer: "Lists files."}
@@ -208,9 +208,15 @@ func TestVersion(t *testing.T) {
 	}
 }
 
-// runHuhAtPrompt runs bare Huh on a TTY stdin and types keys into its prompt,
-// pausing between them so a lone Esc isn't read as an escape sequence.
+// runHuhAtPrompt runs bare Huh on a TTY stdin and types keys into its prompt.
 func runHuhAtPrompt(t *testing.T, b *fakeBackend, keys ...string) result {
+	t.Helper()
+	return runAtPrompt(t, core.Huh, b, keys...)
+}
+
+// runAtPrompt runs bare How or Huh on a TTY stdin and types keys into its
+// prompt, pausing between them so a lone Esc isn't read as an escape sequence.
+func runAtPrompt(t *testing.T, run func(context.Context, core.Backend, core.Process, []string) int, b *fakeBackend, keys ...string) result {
 	t.Helper()
 	pr, pw := io.Pipe()
 	go func() {
@@ -221,7 +227,7 @@ func runHuhAtPrompt(t *testing.T, b *fakeBackend, keys ...string) result {
 	}()
 	t.Cleanup(func() { pw.Close() })
 	var out, errb bytes.Buffer
-	code := core.Huh(context.Background(), b, core.Process{
+	code := run(context.Background(), b, core.Process{
 		Stdin:    pr,
 		StdinTTY: true,
 		Stdout:   &out,
@@ -332,6 +338,43 @@ func TestStyleFollowsBackgroundGLAMOUR_STYLEAndNO_COLOR(t *testing.T) {
 	}
 }
 
+func TestErrorsAreStyledOnATTYUnlessNO_COLOR(t *testing.T) {
+	tests := []struct {
+		name, noColor, want string
+	}{
+		{"styled", "", "\x1b[1;31mhuh:\x1b[m couldn't get an answer from the Anthropic API.\n" +
+			"\x1b[2m  model: nope\x1b[m\n\x1b[2m  second line\x1b[m\n" +
+			"HOWHUH_MODEL is \x1b[1m`x`\x1b[m; unset it or run \x1b[1m`claude update`\x1b[m.\n"},
+		{"NO_COLOR", "1", "huh: couldn't get an answer from the Anthropic API.\n" +
+			"  model: nope\n  second line\n" +
+			"HOWHUH_MODEL is `x`; unset it or run `claude update`.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			var out, errb bytes.Buffer
+			code := core.Huh(context.Background(), &fakeBackend{err: &core.Error{
+				What:   "couldn't get an answer from the Anthropic API.",
+				Detail: "model: nope\nsecond line",
+				Next:   "HOWHUH_MODEL is `x`; unset it or run `claude update`.",
+			}}, core.Process{
+				Stdin:     strings.NewReader(""),
+				Stdout:    &out,
+				Stderr:    &errb,
+				StderrTTY: true,
+				Env:       []string{"SHELL=/bin/zsh", "TERM=xterm-256color", "NO_COLOR=" + tt.noColor},
+				OS:        "macOS 15.5",
+			}, []string{"ls"})
+			if code != 1 {
+				t.Errorf("exit %d, want 1", code)
+			}
+			// After the spinner's terminal codes.
+			if !strings.HasSuffix(errb.String(), tt.want) {
+				t.Errorf("stderr:\n%q\nwant:\n%q", errb.String(), tt.want)
+			}
+		})
+	}
+}
+
 func TestUnknownGLAMOUR_STYLEFails(t *testing.T) {
 	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{
 		StdoutTTY: true, Env: append([]string{"GLAMOUR_STYLE=nope"}, zshEnglish...),
@@ -403,9 +446,9 @@ func TestRefusalOrEmptyAnswerIsNoExplanation(t *testing.T) {
 	}{
 		{"empty answer", &fakeBackend{answer: " \n"},
 			"huh: Claude gave no explanation for that.\nTry rephrasing the task.\n"},
-		{"refusal with text", &fakeBackend{answer: "I can't help with that.", err: core.ErrRefused},
+		{"refusal with text", &fakeBackend{err: &core.Refusal{Text: "I can't help with that."}},
 			"huh: Claude gave no explanation for that.\n  I can't help with that.\nTry rephrasing the task.\n"},
-		{"refusal without text", &fakeBackend{err: core.ErrRefused},
+		{"refusal without text", &fakeBackend{err: &core.Refusal{}},
 			"huh: Claude gave no explanation for that.\nTry rephrasing the task.\n"},
 	}
 	for _, tt := range tests {

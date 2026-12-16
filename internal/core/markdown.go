@@ -18,9 +18,10 @@ func printMarkdown(p Process, w io.Writer, tty bool, md string) error {
 		_, err := fmt.Fprintln(w, md)
 		return err
 	}
+	out, color := styled(p, w, tty)
 	style := p.getenv("GLAMOUR_STYLE")
 	switch {
-	case p.getenv("NO_COLOR") != "": // any value, as no-color.org says
+	case !color: // NO_COLOR, with any value, as no-color.org says
 		style = styles.NoTTYStyle
 	case style != "":
 	case p.Dark == nil || p.Dark(w):
@@ -38,11 +39,11 @@ func printMarkdown(p Process, w io.Writer, tty bool, md string) error {
 	if err != nil {
 		return fmt.Errorf("GLAMOUR_STYLE: %w", err)
 	}
-	out, err := r.Render(md)
+	rendered, err := r.Render(md)
 	if err != nil {
 		return err
 	}
-	_, err = io.WriteString(w, out)
+	_, err = io.WriteString(out, rendered)
 	return err
 }
 
