@@ -1,0 +1,80 @@
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # publish the GitHub Release
+      id-token: write # sign the attestation
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # GoReleaser builds the changelog from the commits
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: release --clean
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/attest@v4
+        with:
+          subject-checksums: dist/checksums.txt
+
+  # A source-built formula, so macOS has no quarantined binary for Gatekeeper to
+  # flag. The tap is a separate repo, so this needs a PAT with write access to it.
+  tap:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: abduelhamit/homebrew-tap
+          token: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      - env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          url="https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$TAG.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/src.tar.gz" "$url"
+          sha256=$(sha256sum "$RUNNER_TEMP/src.tar.gz" | cut -d' ' -f1)
+          mkdir -p Formula
+          cat > Formula/how-huh.rb <<EOF
+          class HowHuh < Formula
+            desc "Turn a task into a shell command, or explain one, using Claude"
+            homepage "https://github.com/abduelhamit/how-huh"
+            url "$url"
+            sha256 "$sha256"
+            license "MIT"
+
+            depends_on "go" => :build
+
+            def install
+              ldflags = "-s -w -X github.com/abduelhamit/how-huh/internal/core.version=v#{version}"
+              system "go", "build", *std_go_args(ldflags:, output: bin/"how"), "./cmd/how"
+              system "go", "build", *std_go_args(ldflags:, output: bin/"huh"), "./cmd/huh"
+            end
+
+            def caveats
+              "To put How's commands on your prompt, see https://github.com/abduelhamit/how-huh#shell-wrapper"
+            end
+
+            test do
+              assert_match "how v#{version}", shell_output("#{bin}/how --version")
+            end
+          end
+          EOF
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Formula/how-huh.rb
+          git commit -m "how-huh ${TAG#v}"
+          git push
