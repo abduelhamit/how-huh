@@ -28,6 +28,10 @@ _Avoid_: direct path
 The **Route** that hands the request to the user's own installed, logged-in Claude Code.
 _Avoid_: delegation, subscription login
 
+**Shell wrapper**:
+The optional shell function, offered on **How**'s first interactive run, through which **How** puts its command on the user's prompt for editing instead of running it.
+_Avoid_: shell integration, hook, alias
+
 **Context**:
 The facts about the user's machine that **How** and **Huh** send to a **Backend** alongside the user's text.
 _Avoid_: environment, metadata
