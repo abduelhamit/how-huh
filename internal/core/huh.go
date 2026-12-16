@@ -73,6 +73,9 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 	if errors.Is(err, tea.ErrInterrupted) {
 		return 130
 	}
+	if errors.Is(err, ErrRefused) || err == nil && strings.TrimSpace(answer) == "" {
+		return fail(p, "huh", &Error{What: "Claude gave no explanation for that.", Detail: strings.TrimSpace(answer), Next: "Try rephrasing the task."})
+	}
 	if err != nil {
 		return fail(p, "huh", err)
 	}

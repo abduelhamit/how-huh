@@ -2,6 +2,7 @@
 package claude
 
 import (
+	"cmp"
 	"context"
 	"os"
 	"strings"
@@ -49,6 +50,12 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 		if b.Type == "text" {
 			text.WriteString(b.Text)
 		}
+	}
+	switch msg.StopReason {
+	case anthropic.StopReasonRefusal:
+		return cmp.Or(msg.StopDetails.Explanation, text.String()), core.ErrRefused
+	case anthropic.StopReasonMaxTokens:
+		return text.String(), core.ErrCutOff
 	}
 	return text.String(), nil
 }

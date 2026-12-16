@@ -113,3 +113,26 @@ func TestAPIRouteErrorNamesTheAnthropicAPI(t *testing.T) {
 		t.Errorf("Detail = %q, want the SDK message", e.Detail)
 	}
 }
+
+func TestAPIRouteReportsRefusalAndCutoffWithTheModelsText(t *testing.T) {
+	tests := []struct {
+		name, reply, wantText string
+		wantErr               error
+	}{
+		{"refusal", `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":[],
+"stop_reason":"refusal","stop_sequence":null,"stop_details":{"type":"refusal","category":"cyber","explanation":"I can't help with that."},
+"usage":{"input_tokens":1,"output_tokens":1}}`, "I can't help with that.", core.ErrRefused},
+		{"max_tokens", `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
+"content":[{"type":"text","text":"Lists files in"}],
+"stop_reason":"max_tokens","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":1,"output_tokens":2048}}`, "Lists files in", core.ErrCutOff},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			stubAPI(t, 200, tt.reply)
+			text, err := claude.NewAPI().Ask(context.Background(), "S", "U", nil)
+			if !errors.Is(err, tt.wantErr) || text != tt.wantText {
+				t.Errorf("Ask = %q, %v; want %q, %v", text, err, tt.wantText, tt.wantErr)
+			}
+		})
+	}
+}

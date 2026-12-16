@@ -18,10 +18,16 @@ import (
 
 // Backend is an AI service How and Huh send their requests to. The core
 // writes system and user; a nil schema asks for markdown text, a non-nil one
-// for JSON matching it.
+// for JSON matching it. A refusal returns ErrRefused and a max_tokens cutoff
+// ErrCutOff, each with the model's text so far, if any.
 type Backend interface {
 	Ask(ctx context.Context, system, user string, schema map[string]any) (string, error)
 }
+
+var (
+	ErrRefused = errors.New("refusal")
+	ErrCutOff  = errors.New("cut off at max_tokens")
+)
 
 // Process is what the core sees of the process and the machine, injected so
 // tests can drive it.

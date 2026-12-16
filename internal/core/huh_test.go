@@ -394,3 +394,26 @@ func TestCtrlCDuringTheSpinnerCancelsTheRequestAndExits130(t *testing.T) {
 		t.Error("the request wasn't canceled")
 	}
 }
+
+func TestRefusalOrEmptyAnswerIsNoExplanation(t *testing.T) {
+	tests := []struct {
+		name string
+		b    *fakeBackend
+		want string
+	}{
+		{"empty answer", &fakeBackend{answer: " \n"},
+			"huh: Claude gave no explanation for that.\nTry rephrasing the task.\n"},
+		{"refusal with text", &fakeBackend{answer: "I can't help with that.", err: core.ErrRefused},
+			"huh: Claude gave no explanation for that.\n  I can't help with that.\nTry rephrasing the task.\n"},
+		{"refusal without text", &fakeBackend{err: core.ErrRefused},
+			"huh: Claude gave no explanation for that.\nTry rephrasing the task.\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runHuhWith(t, tt.b, core.Process{StdoutTTY: true, Env: zshEnglish}, "ls")
+			if r.code != 1 || r.stdout != "" || r.stderr != tt.want {
+				t.Errorf("exit %d, stdout %q, stderr:\n%s\nwant exit 1, no stdout, stderr:\n%s", r.code, r.stdout, r.stderr, tt.want)
+			}
+		})
+	}
+}
