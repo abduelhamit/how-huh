@@ -72,6 +72,8 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 	if err != nil {
 		return fail(p, "huh", err)
 	}
-	fmt.Fprintln(p.Stdout, answer)
+	if err := printMarkdown(p, p.Stdout, p.StdoutTTY, answer); err != nil {
+		return fail(p, "huh", &Error{What: "couldn't render the explanation.", Detail: err.Error()})
+	}
 	return 0
 }

@@ -13,11 +13,13 @@ import (
 
 func main() {
 	os.Exit(core.Huh(context.Background(), claude.NewAPI(), core.Process{
-		Stdin:    os.Stdin,
-		StdinTTY: term.IsTerminal(os.Stdin.Fd()),
-		Stdout:   os.Stdout,
-		Stderr:   os.Stderr,
-		Env:      os.Environ(),
-		OS:       core.DetectOS(),
+		Stdin:     os.Stdin,
+		StdinTTY:  term.IsTerminal(os.Stdin.Fd()),
+		StdoutTTY: term.IsTerminal(os.Stdout.Fd()),
+		StderrTTY: term.IsTerminal(os.Stderr.Fd()),
+		Stdout:    os.Stdout,
+		Stderr:    os.Stderr,
+		Env:       os.Environ(),
+		OS:        core.DetectOS(),
 	}, os.Args[1:]))
 }

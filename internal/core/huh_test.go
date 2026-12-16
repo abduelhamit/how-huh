@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
+
 	"github.com/abduelhamit/how-huh/internal/core"
 )
 
@@ -41,16 +43,23 @@ type result struct {
 // runHuh runs Huh the way main does, on a non-TTY stdin holding stdin.
 func runHuh(t *testing.T, b *fakeBackend, env []string, stdin string, args ...string) result {
 	t.Helper()
-	var out, errb bytes.Buffer
-	code := core.Huh(context.Background(), b, core.Process{
-		Stdin:  strings.NewReader(stdin),
-		Stdout: &out,
-		Stderr: &errb,
-		Env:    env,
-		OS:     "macOS 15.5",
-	}, args)
-	return result{code, out.String(), errb.String(), b.calls}
+	r := runHuhWith(t, b, core.Process{Stdin: strings.NewReader(stdin), Env: env}, args...)
+	r.calls = b.calls
+	return r
 }
+
+// runHuhWith runs Huh with p's input, terminal facts and env, capturing its
+// output.
+func runHuhWith(t *testing.T, b core.Backend, p core.Process, args ...string) result {
+	t.Helper()
+	var out, errb bytes.Buffer
+	p.Stdout, p.Stderr, p.OS = &out, &errb, "macOS 15.5"
+	code := core.Huh(context.Background(), b, p, args)
+	return result{code: code, stdout: out.String(), stderr: errb.String()}
+}
+
+// Text colors of glamour's dark and light styles.
+const darkText, lightText = "38;5;252", "38;5;234"
 
 var zshEnglish = []string{"SHELL=/bin/zsh", "LANG=en_US.UTF-8"}
 
@@ -256,5 +265,31 @@ func TestEscOrCtrlCAtThePromptExits130(t *testing.T) {
 				t.Errorf("stdout %q, %d calls; want none", r.stdout, len(r.calls))
 			}
 		})
+	}
+}
+
+const markdown = "Lists **all** files.\n\n- `-l`: long format"
+
+func TestTTYStdoutGetsRenderedMarkdown(t *testing.T) {
+	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{StdoutTTY: true, Env: zshEnglish}, "ls", "-l")
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	if !strings.Contains(r.stdout, darkText) {
+		t.Errorf("stdout lacks glamour's dark style %q:\n%q", darkText, r.stdout)
+	}
+	plain := ansi.Strip(r.stdout)
+	if strings.Contains(plain, "**") || !strings.Contains(plain, "Lists all files.") || !strings.Contains(plain, "•") || strings.Contains(plain, "- `-l`") {
+		t.Errorf("stdout isn't rendered markdown:\n%s", plain)
+	}
+	if r.stderr != "" {
+		t.Errorf("stderr = %q, want nothing", r.stderr)
+	}
+}
+
+func TestNonTTYStdoutGetsRawMarkdown(t *testing.T) {
+	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{StderrTTY: true, Env: zshEnglish}, "ls", "-l")
+	if r.code != 0 || r.stdout != markdown+"\n" {
+		t.Errorf("exit %d, stdout %q; want the raw markdown", r.code, r.stdout)
 	}
 }

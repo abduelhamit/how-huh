@@ -25,11 +25,11 @@ type Backend interface {
 // Process is what the core sees of the process and the machine, injected so
 // tests can drive it.
 type Process struct {
-	Stdin          io.Reader
-	StdinTTY       bool
-	Stdout, Stderr io.Writer
-	Env            []string // KEY=VALUE, as os.Environ returns it
-	OS             string   // the Context os line, from DetectOS
+	Stdin                          io.Reader
+	StdinTTY, StdoutTTY, StderrTTY bool
+	Stdout, Stderr                 io.Writer
+	Env                            []string // KEY=VALUE, as os.Environ returns it
+	OS                             string   // the Context os line, from DetectOS
 }
 
 func (p Process) getenv(key string) string {
