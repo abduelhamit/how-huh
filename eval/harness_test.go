@@ -117,6 +117,10 @@ func runOnce(ctx context.Context, b core.Backend, grader core.Backend, c evalCas
 		// shortcut: the core has no Revise yet, so this case can't run; drive How's menu here once #21 adds it.
 		return "", "can't run: How has no Revise yet", nil
 	}
+	// The Claude Code Route's claude reads SHELL from the real env, not p.Env.
+	if err := os.Setenv("SHELL", "/bin/"+c.Shell); err != nil {
+		return "", "setting SHELL: " + err.Error(), nil
+	}
 	var stdout, stderr strings.Builder
 	env := []string{"SHELL=/bin/" + c.Shell}
 	if c.Locale != "" {

@@ -288,3 +288,40 @@ func TestSummaryPassesWhenEveryRunPasses(t *testing.T) {
 		t.Errorf("summary:\n%s\nwant:\n%s", got, want)
 	}
 }
+
+// The Claude Code Route reads SHELL from the real process env, not the
+// Process, so each case must set it.
+func TestEachCaseRunsWithItsShell(t *testing.T) {
+	t.Setenv("SHELL", "/bin/sh")
+	var shells []string
+	b := fakeBackend(func(string, string, map[string]any) (string, error) {
+		shells = append(shells, os.Getenv("SHELL"))
+		return explanation, nil
+	})
+	fish := huhCase
+	fish.Shell = "fish"
+	run(context.Background(), []route{{"Claude Code Route", b}}, grades(`{"pass":true,"hard_failures":[],"drift":[]}`, nil, new([]string)),
+		[]evalCase{huhCase, fish}, 1)
+	if want := []string{"/bin/bash", "/bin/fish"}; !reflect.DeepEqual(shells, want) {
+		t.Errorf("SHELL = %q, want %q", shells, want)
+	}
+}
+
+func TestACaseFailsWhenOneRouteFails(t *testing.T) {
+	c := howCases(t)[0]
+	good := commandFor(map[string]string{c.Text: prototypeCommands[c.Text]})
+	bad := commandFor(map[string]string{c.Text: "du -a"})
+	report, passed := summary(run(context.Background(),
+		[]route{{"API Route", good}, {"Claude Code Route", bad}}, nil, []evalCase{c}, 3))
+	if passed {
+		t.Error("passed with every Claude Code Route run failing")
+	}
+	for _, want := range []string{"# Eval: 0 of 1 cases passed", "### " + c.ID + ", Claude Code Route, run 3"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("summary lacks %q:\n%s", want, report)
+		}
+	}
+	if strings.Contains(report, "API Route, run") {
+		t.Errorf("summary lists a passing API Route run as a failure:\n%s", report)
+	}
+}

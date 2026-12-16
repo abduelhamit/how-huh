@@ -22,9 +22,11 @@ func TestEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Built before the grader: both read HOWHUH_MODEL when built.
-	routes := []route{{"API Route", claude.NewAPI()}}
+	// claude authenticates with the same ANTHROPIC_API_KEY.
+	routes := []route{{"API Route", claude.NewAPI()}, {"Claude Code Route", claude.NewCode()}}
 	t.Setenv("HOWHUH_MODEL", graderModel)
 	grader := claude.NewAPI()
+	t.Setenv("SHELL", os.Getenv("SHELL")) // restored after each case set its own
 
 	report, passed := summary(run(t.Context(), routes, grader, cases, 3))
 	if path := os.Getenv("GITHUB_STEP_SUMMARY"); path != "" {
