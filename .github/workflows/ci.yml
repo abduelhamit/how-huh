@@ -4,6 +4,7 @@ on:
   pull_request:
   push:
     branches: [main]
+  workflow_dispatch: # check a branch without a PR: gh workflow run ci.yml --ref <branch>
 
 permissions:
   contents: read
@@ -27,6 +28,24 @@ jobs:
         run: brew install tmux fish bash
       - run: go vet -tags eval ./... # all of it, and compiles the eval without running it
       - run: go test ./...
+
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16
+          args: --build-tags eval # all of it, like go vet above
+      # The release config only runs on a tag, so check it on every PR.
+      - uses: raven-actions/actionlint@v2
+      - uses: goreleaser/goreleaser-action@v7
+        with:
+          version: "~> v2"
+          args: check
 
   govulncheck:
     runs-on: ubuntu-latest

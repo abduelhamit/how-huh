@@ -86,7 +86,7 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 			fmt.Fprint(p.Stderr, howUsage)
 			return 2
 		}
-		info.Stdout.Write(code)
+		_, _ = info.Stdout.Write(code)
 		return 0
 	}
 	task, code := input(info, "how", howUsage, "What do you want to do?", args)

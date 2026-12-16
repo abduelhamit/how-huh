@@ -53,7 +53,7 @@ func offerWrapper(p Process) {
 	// Before asking: once shown, never again, whatever the answer. A failed
 	// write is ignored; at worst How asks once more.
 	if os.MkdirAll(state, 0o755) == nil {
-		os.WriteFile(marker, nil, 0o644)
+		_ = os.WriteFile(marker, nil, 0o644)
 	}
 	skipped := "Skipped. To add it later, put `" + line + "` in `" + file + "`."
 	answer, err := prompt(p, "Set up the shell wrapper, to put commands on your prompt? [Y/n]")
