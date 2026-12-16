@@ -1,6 +1,21 @@
 package core
 
-import "testing"
+import (
+	"os/exec"
+	"runtime"
+	"strings"
+	"testing"
+)
+
+func TestMacOSVersionIsSwVers(t *testing.T) {
+	if runtime.GOOS != "darwin" {
+		t.Skip("macOS only")
+	}
+	want, err := exec.Command("sw_vers", "-productVersion").Output()
+	if got := productVersion(); err != nil || got != strings.TrimSpace(string(want)) {
+		t.Errorf("productVersion() = %q, sw_vers says %q, %v", got, want, err)
+	}
+}
 
 func TestLinuxOSComesFromOSRelease(t *testing.T) {
 	tests := map[string]string{

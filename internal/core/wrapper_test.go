@@ -106,10 +106,13 @@ func (f fakeHow) reply(cmd string, code int) {
 	os.WriteFile(filepath.Join(f.dir, "code"), []byte(fmt.Sprint(code)), 0o644)
 }
 
-// called returns how the last how was called: its HOWHUH_WRAPPER and args.
-func (f fakeHow) called() string {
-	b, _ := os.ReadFile(filepath.Join(f.dir, "log"))
-	return string(b)
+// wantCalled fails t unless the last how was called as want: its
+// HOWHUH_WRAPPER and args.
+func (f fakeHow) wantCalled(t *testing.T, want string) {
+	t.Helper()
+	if b, _ := os.ReadFile(filepath.Join(f.dir, "log")); string(b) != want {
+		t.Errorf("how was called with:\n%s\nwant:\n%s", b, want)
+	}
 }
 
 // tmuxShell is a shell running in a tmux session of its own.
@@ -165,28 +168,29 @@ func (s tmuxShell) screen() []string {
 	return lines
 }
 
-// waitLine waits until a line on the screen reads line.
-func (s tmuxShell) waitLine(line string) {
+// waitFor waits until ok holds for the screen, else fails saying what.
+func (s tmuxShell) waitFor(what string, ok func(screen []string) bool) {
 	s.t.Helper()
+	var screen []string
 	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if slices.Contains(s.screen(), line) {
+		if screen = s.screen(); ok(screen) {
 			return
 		}
 	}
-	s.t.Fatalf("no line reads %q:\n%s", line, strings.Join(s.screen(), "\n"))
+	s.t.Fatalf("%s:\n%s", what, strings.Join(screen, "\n"))
+}
+
+// waitLine waits until a line on the screen reads line.
+func (s tmuxShell) waitLine(line string) {
+	s.t.Helper()
+	s.waitFor(fmt.Sprintf("no line reads %q", line), func(screen []string) bool { return slices.Contains(screen, line) })
 }
 
 // lastLine waits until the last line on the screen reads line: the prompt
 // with line's command on it.
 func (s tmuxShell) lastLine(line string) {
 	s.t.Helper()
-	var screen []string
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(50 * time.Millisecond) {
-		if screen = s.screen(); screen[len(screen)-1] == line {
-			return
-		}
-	}
-	s.t.Fatalf("the last line isn't %q:\n%s", line, strings.Join(screen, "\n"))
+	s.waitFor(fmt.Sprintf("the last line isn't %q", line), func(screen []string) bool { return screen[len(screen)-1] == line })
 }
 
 func TestShellWrapperInRealShells(t *testing.T) {
@@ -215,9 +219,7 @@ func TestShellWrapperInRealShells(t *testing.T) {
 				how.reply("cd "+dir, 0)
 				s.typeLine("how go home")
 				s.lastLine("$ cd " + dir)
-				if want := "HOWHUH_WRAPPER=" + sh.name + "\narg=go\narg=home\n"; how.called() != want {
-					t.Errorf("how was called with:\n%s\nwant:\n%s", how.called(), want)
-				}
+				how.wantCalled(t, "HOWHUH_WRAPPER="+sh.name+"\narg=go\narg=home\n")
 				s.send("Enter")
 				s.typeLine("pwd")
 				s.waitLine(dir)
@@ -234,9 +236,7 @@ func TestShellWrapperInRealShells(t *testing.T) {
 				how.reply("echo piped", 0)
 				s.typeLine("how pipe it | cat")
 				s.waitLine("echo piped")
-				if want := "HOWHUH_WRAPPER=\narg=pipe\narg=it\n"; how.called() != want {
-					t.Errorf("how was called with:\n%s\nwant:\n%s", how.called(), want)
-				}
+				how.wantCalled(t, "HOWHUH_WRAPPER=\narg=pipe\narg=it\n")
 				s.typeLine("echo after")
 				s.waitLine("after") // not "echo pipedecho after" on a filled prompt
 			})
@@ -245,9 +245,7 @@ func TestShellWrapperInRealShells(t *testing.T) {
 				how.reply("echo from-stdin", 0)
 				s.typeLine("echo the task | how")
 				s.waitLine("echo from-stdin") // no menu without a stdin TTY: nothing to fill
-				if want := "HOWHUH_WRAPPER=\n"; how.called() != want {
-					t.Errorf("how was called with:\n%s\nwant:\n%s", how.called(), want)
-				}
+				how.wantCalled(t, "HOWHUH_WRAPPER=\n")
 				s.typeLine("echo after")
 				s.waitLine("after")
 			})
@@ -258,9 +256,7 @@ func TestShellWrapperInRealShells(t *testing.T) {
 					s.typeLine("how what is my ip? and *.log")
 					s.typeLine("echo status=$?")
 					s.waitLine("status=0")
-					if want := "HOWHUH_WRAPPER=zsh\narg=what\narg=is\narg=my\narg=ip?\narg=and\narg=*.log\n"; how.called() != want {
-						t.Errorf("how was called with:\n%s\nwant:\n%s", how.called(), want)
-					}
+					how.wantCalled(t, "HOWHUH_WRAPPER=zsh\narg=what\narg=is\narg=my\narg=ip?\narg=and\narg=*.log\n")
 				})
 			}
 

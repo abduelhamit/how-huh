@@ -19,7 +19,8 @@ const (
 )
 
 // home is a temp home with a stub pbcopy first on PATH, so Copy succeeds
-// anywhere: the offer follows a successful answer.
+// anywhere: the offer follows a successful answer. The stub writes what it's
+// given to the home's clipboard file.
 func home(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -27,7 +28,8 @@ func home(t *testing.T) string {
 	if err := os.Mkdir(bin, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(bin, "pbcopy"), []byte("#!/bin/sh\ncat >/dev/null\n"), 0o755); err != nil {
+	stub := "#!/bin/sh\n/bin/cat > '" + filepath.Join(dir, "clipboard") + "'\n"
+	if err := os.WriteFile(filepath.Join(bin, "pbcopy"), []byte(stub), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))

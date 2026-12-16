@@ -497,6 +497,8 @@ func TestRefusalOrEmptyAnswerIsNoExplanation(t *testing.T) {
 			"huh: Claude gave no explanation for that.\n  I can't help with that.\nTry rephrasing the task.\n"},
 		{"refusal without text", &fakeBackend{err: &core.Refusal{}},
 			"huh: Claude gave no explanation for that.\nTry rephrasing the task.\n"},
+		{"cut off with nothing so far", &fakeBackend{err: core.ErrCutOff},
+			"huh: Claude gave no explanation for that.\nTry rephrasing the task.\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -528,12 +530,5 @@ func TestCutOffShowsThePartialExplanationAndANoteAndExits1(t *testing.T) {
 				t.Errorf("note dim = %v, want %v: %q", dim, tt.dim, r.stderr)
 			}
 		})
-	}
-}
-
-func TestCutOffWithNothingSoFarIsNoExplanation(t *testing.T) {
-	r := run(t, core.Huh, &fakeBackend{err: core.ErrCutOff}, core.Process{Env: zshEnglish}, []string{"ls"})
-	if r.code != 1 || r.stdout != "" || r.stderr != "huh: Claude gave no explanation for that.\nTry rephrasing the task.\n" {
-		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
 	}
 }

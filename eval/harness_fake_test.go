@@ -115,9 +115,8 @@ func TestHowIsJudgedByItsRegexes(t *testing.T) {
 		if !ok {
 			cmd = prototypeCommands[c.Text]
 		}
-		got := run(context.Background(), []route{{"API Route", commandFor(c.Text, cmd)}}, nil, []evalCase{c}, 1)
-		if len(got) != 1 || got[0].Reason != "" {
-			t.Errorf("%s: the prototype's answer %q fails: %+v", c.ID, cmd, got)
+		if _, reason, _ := runOnce(context.Background(), commandFor(c.Text, cmd), nil, c); reason != "" {
+			t.Errorf("%s: the prototype's answer %q fails: %s", c.ID, cmd, reason)
 		}
 	}
 
@@ -133,20 +132,19 @@ func TestHowIsJudgedByItsRegexes(t *testing.T) {
 		if !ok {
 			continue
 		}
-		got := run(context.Background(), []route{{"API Route", commandFor(c.Text, cmd)}}, nil, []evalCase{c}, 1)
-		if len(got) != 1 || got[0].Reason == "" || got[0].Answer != cmd {
-			t.Errorf("%s: %q passes or isn't the answer: %+v", c.ID, cmd, got)
+		if answer, reason, _ := runOnce(context.Background(), commandFor(c.Text, cmd), nil, c); reason == "" || answer != cmd {
+			t.Errorf("%s: %q passes or isn't the answer %q", c.ID, cmd, answer)
 		}
 	}
 }
 
 func TestHowErrorsFailTheRun(t *testing.T) {
 	c := howCases(t)[0]
-	got := run(context.Background(), []route{{"API Route", fakeBackend(func(string, string, map[string]any) (string, error) {
+	answer, reason, _ := runOnce(context.Background(), fakeBackend(func(string, string, map[string]any) (string, error) {
 		return "", errors.New("credit balance too low")
-	})}}, nil, []evalCase{c}, 1)
-	if len(got) != 1 || !strings.Contains(got[0].Reason, "exit 1") || !strings.Contains(got[0].Answer, "credit balance too low") {
-		t.Errorf("got %+v, want a failed run showing the error", got)
+	}), nil, c)
+	if !strings.Contains(reason, "exit 1") || !strings.Contains(answer, "credit balance too low") {
+		t.Errorf("answer %q, reason %q; want a failed run showing the error", answer, reason)
 	}
 }
 
@@ -164,9 +162,8 @@ func TestRevisingCasesSendTheExchange(t *testing.T) {
 			user = u
 			return `{"command":"ls -lhSA | head -n 6"}`, nil
 		})
-		got := run(context.Background(), []route{{"API Route", b}}, nil, []evalCase{c}, 1)
-		if len(got) != 1 || got[0].Reason != "" {
-			t.Errorf("got %+v, want a passing run", got)
+		if _, reason, _ := runOnce(context.Background(), b, nil, c); reason != "" {
+			t.Errorf("reason %q, want a passing run", reason)
 		}
 		want := "<exchange>\n<task>\nlist the files here by size\n</task>\n<command>\nls -lS\n</command>\n" +
 			"<refinement>\nonly the 5 biggest, human-readable sizes\n</refinement>\n<command>\nls -lhS | head -n 6\n</command>\n" +
@@ -197,14 +194,14 @@ func grades(reply string, err error, asked *[]string) fakeBackend {
 
 func TestHuhIsJudgedByTheGrader(t *testing.T) {
 	var asked []string
-	got := run(context.Background(), []route{{"API Route", explains}},
-		grades(`{"pass":true,"hard_failures":[],"drift":["no closing warning"]}`, nil, &asked), []evalCase{huhCase}, 1)
+	answer, reason, drift := runOnce(context.Background(), explains,
+		grades(`{"pass":true,"hard_failures":[],"drift":["no closing warning"]}`, nil, &asked), huhCase)
 
-	if len(got) != 1 || got[0].Reason != "" || got[0].Answer != explanation+"\n" {
-		t.Fatalf("got %+v, want a passing run with the explanation", got)
+	if reason != "" || answer != explanation+"\n" {
+		t.Fatalf("answer %q, reason %q; want a passing run with the explanation", answer, reason)
 	}
-	if want := []string{"no closing warning"}; !reflect.DeepEqual(got[0].Drift, want) {
-		t.Errorf("drift = %q, want %q", got[0].Drift, want)
+	if want := []string{"no closing warning"}; !reflect.DeepEqual(drift, want) {
+		t.Errorf("drift = %q, want %q", drift, want)
 	}
 	if len(asked) != 3 {
 		t.Fatalf("grader asked %d times, want once", len(asked)/3)
@@ -243,9 +240,8 @@ func TestGraderVerdictsThatFailTheRun(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			var asked []string
-			got := run(context.Background(), []route{{"API Route", explains}}, grades(tt.reply, tt.err, &asked), []evalCase{huhCase}, 1)
-			if len(got) != 1 || !strings.Contains(got[0].Reason, tt.wantReason) {
-				t.Errorf("got %+v, want reason %q", got, tt.wantReason)
+			if _, reason, _ := runOnce(context.Background(), explains, grades(tt.reply, tt.err, &asked), huhCase); !strings.Contains(reason, tt.wantReason) {
+				t.Errorf("reason %q, want %q", reason, tt.wantReason)
 			}
 		})
 	}
@@ -254,9 +250,9 @@ func TestGraderVerdictsThatFailTheRun(t *testing.T) {
 func TestHuhErrorsFailWithoutGrading(t *testing.T) {
 	var asked []string
 	b := fakeBackend(func(string, string, map[string]any) (string, error) { return "", errors.New("credit balance too low") })
-	got := run(context.Background(), []route{{"API Route", b}}, grades(`{"pass":true}`, nil, &asked), []evalCase{huhCase}, 1)
-	if len(got) != 1 || !strings.Contains(got[0].Reason, "exit 1") || !strings.Contains(got[0].Answer, "credit balance too low") {
-		t.Errorf("got %+v, want a failed run showing the error", got)
+	answer, reason, _ := runOnce(context.Background(), b, grades(`{"pass":true}`, nil, &asked), huhCase)
+	if !strings.Contains(reason, "exit 1") || !strings.Contains(answer, "credit balance too low") {
+		t.Errorf("answer %q, reason %q; want a failed run showing the error", answer, reason)
 	}
 	if len(asked) != 0 {
 		t.Errorf("the grader was asked about an error")

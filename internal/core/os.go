@@ -14,8 +14,7 @@ import (
 func DetectOS() string {
 	switch runtime.GOOS {
 	case "darwin":
-		v, _ := exec.Command("sw_vers", "-productVersion").Output()
-		return strings.TrimSpace("macOS " + string(v))
+		return strings.TrimSpace("macOS " + productVersion())
 	case "linux":
 		release, _ := os.ReadFile("/etc/os-release")
 		return linuxOS(release)

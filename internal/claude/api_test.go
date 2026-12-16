@@ -62,9 +62,14 @@ func noCredentials(t *testing.T) {
 	t.Setenv("ANTHROPIC_CONFIG_DIR", t.TempDir())
 }
 
-const okReply = `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
-"content":[{"type":"text","text":"Lists "},{"type":"text","text":"files."}],
-"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":1,"output_tokens":1}}`
+// message is a Messages API reply; content and stopDetails are JSON.
+func message(content, stopReason, stopDetails string) string {
+	return `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5","content":` + content +
+		`,"stop_reason":"` + stopReason + `","stop_sequence":null,"stop_details":` + stopDetails +
+		`,"usage":{"input_tokens":1,"output_tokens":1}}`
+}
+
+var okReply = message(`[{"type":"text","text":"Lists "},{"type":"text","text":"files."}]`, "end_turn", "null")
 
 func TestAPIRouteSendsHaikuAtLowEffort(t *testing.T) {
 	reqs := stubAPI(t, reply{200, okReply})
@@ -221,9 +226,7 @@ func TestOtherBadRequestsAreNotRetried(t *testing.T) {
 const commandSchema = `{"type":"object","properties":{"command":{"type":"string"}},"required":["command"],"additionalProperties":false}`
 
 func TestAPIRouteSendsTheSchemaAsTheOutputFormat(t *testing.T) {
-	reqs := stubAPI(t, reply{200, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
-"content":[{"type":"text","text":"{\"command\":\"ls\"}"}],
-"stop_reason":"end_turn","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":1,"output_tokens":1}}`})
+	reqs := stubAPI(t, reply{200, message(`[{"type":"text","text":"{\"command\":\"ls\"}"}]`, "end_turn", "null")})
 	var schema map[string]any
 	json.Unmarshal([]byte(commandSchema), &schema)
 
@@ -269,8 +272,7 @@ func TestRefusalIsACoreRefusal(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			stubAPI(t, reply{200, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
-"content":[],"stop_reason":"refusal","stop_sequence":null,"stop_details":` + tt.stopDetails + `,"usage":{"input_tokens":1,"output_tokens":1}}`})
+			stubAPI(t, reply{200, message(`[]`, "refusal", tt.stopDetails)})
 
 			_, err := claude.NewAPI("").Ask(context.Background(), "S", "U", nil)
 			if r := as[*core.Refusal](t, err); r.Text != tt.want {
@@ -281,9 +283,7 @@ func TestRefusalIsACoreRefusal(t *testing.T) {
 }
 
 func TestMaxTokensReturnsThePartialAnswerAndErrCutOff(t *testing.T) {
-	stubAPI(t, reply{200, `{"id":"msg_1","type":"message","role":"assistant","model":"claude-haiku-5-5",
-"content":[{"type":"text","text":"Lists fi"}],
-"stop_reason":"max_tokens","stop_sequence":null,"stop_details":null,"usage":{"input_tokens":1,"output_tokens":1}}`})
+	stubAPI(t, reply{200, message(`[{"type":"text","text":"Lists fi"}]`, "max_tokens", "null")})
 
 	answer, err := claude.NewAPI("").Ask(context.Background(), "S", "U", nil)
 	if !errors.Is(err, core.ErrCutOff) {

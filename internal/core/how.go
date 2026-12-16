@@ -1,6 +1,7 @@
 package core
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
@@ -186,11 +187,7 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 // code. How then ends with that code, as the command would have, and doesn't
 // return to the menu: the command's output is the answer.
 func run(p Process, cmd string) int {
-	shell := p.getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	c := exec.Command(shell, "-c", cmd)
+	c := exec.Command(cmp.Or(p.getenv("SHELL"), "/bin/sh"), "-c", cmd)
 	c.Stdin, c.Stdout, c.Stderr, c.Env = p.Stdin, p.Stdout, p.Stderr, p.Env
 	// Ctrl-C belongs to the command: How waits to report how it ended. Caught,
 	// not ignored, as the child would inherit an ignored SIGINT.
@@ -239,13 +236,10 @@ func copyToClipboard(p Process, cmd string) error {
 // and refinement in turn. An empty command comes with the exit code, after
 // any error is shown.
 func command(ctx context.Context, b Backend, p Process, exchange []string) (string, int) {
-	tools := strings.Join(p.Tools, ", ")
-	if tools == "" {
-		// how.md reads a probed tool missing from the line as not installed, so
-		// "none" says that of all of them, where an empty or missing line could
-		// read as "not checked".
-		tools = "none"
-	}
+	// how.md reads a probed tool missing from the line as not installed, so
+	// "none" says that of all of them, where an empty or missing line could
+	// read as "not checked".
+	tools := cmp.Or(strings.Join(p.Tools, ", "), "none")
 	tag, text := "task", exchange[0]
 	if len(exchange) > 1 { // a Revise
 		turns := []string{tagged("task", exchange[0])}

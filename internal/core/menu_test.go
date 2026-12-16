@@ -75,15 +75,7 @@ func TestRunItRunsTheCommandInAChildShellAndEndsWithItsExitCode(t *testing.T) {
 }
 
 func TestCopyPutsTheCommandOnTheClipboardAndEndsHow(t *testing.T) {
-	dir := t.TempDir()
-	clip := filepath.Join(dir, "clipboard")
-	// First on PATH, so it stands in for the real one on macOS and Linux.
-	stub := "#!/bin/sh\n/bin/cat > '" + clip + "'\n"
-	if err := os.WriteFile(filepath.Join(dir, "pbcopy"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-
+	clip := filepath.Join(home(t), "clipboard")
 	// sh, so no Shell wrapper offer follows
 	shEnglish := []string{"SHELL=/bin/sh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
 	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, shEnglish, pickCopy)
