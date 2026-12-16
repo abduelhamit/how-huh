@@ -1,0 +1,23 @@
+// Command huh explains a shell command in plain language.
+package main
+
+import (
+	"context"
+	"os"
+
+	"github.com/charmbracelet/x/term"
+
+	"github.com/abduelhamit/how-huh/internal/claude"
+	"github.com/abduelhamit/how-huh/internal/core"
+)
+
+func main() {
+	os.Exit(core.Huh(context.Background(), claude.NewAPI(), core.Process{
+		Stdin:    os.Stdin,
+		StdinTTY: term.IsTerminal(os.Stdin.Fd()),
+		Stdout:   os.Stdout,
+		Stderr:   os.Stderr,
+		Env:      os.Environ(),
+		OS:       core.DetectOS(),
+	}, os.Args[1:]))
+}
