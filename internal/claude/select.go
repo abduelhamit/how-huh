@@ -51,6 +51,6 @@ func (noRoute) Ask(context.Context, string, string, map[string]any) (string, err
 	return "", &core.Error{What: "found no way to reach Claude.", Next: `Do one of these:
   - set ANTHROPIC_API_KEY to a key from console.anthropic.com
   - run ` + "`ant auth login`" + `
-  - install Claude Code 2.1.314 or later and log in
+  - install Claude Code ` + floor + ` or later and log in
 See https://github.com/abduelhamit/how-huh#setup`}
 }

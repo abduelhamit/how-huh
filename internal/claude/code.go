@@ -91,6 +91,8 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 // project's settings env out (ADR 0001).
 var minVersion = []int{2, 1, 314}
 
+var floor = fmt.Sprintf("%d.%d.%d", minVersion[0], minVersion[1], minVersion[2])
+
 // checkVersion fails unless claude --version is at least minVersion. An
 // older Claude Code would ignore the hardening, so there's no fallback.
 func checkVersion(ctx context.Context) error {
@@ -100,7 +102,7 @@ func checkVersion(ctx context.Context) error {
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	e := &core.Error{What: "Claude Code is too old; How and Huh need 2.1.314 or later.",
+	e := &core.Error{What: "Claude Code is too old; How and Huh need " + floor + " or later.",
 		Next: "Run `claude update`, or set ANTHROPIC_API_KEY."}
 	v := make([]int, 3)
 	// Output is like "2.1.332 (Claude Code)".
@@ -112,7 +114,7 @@ func checkVersion(ctx context.Context) error {
 		return e
 	}
 	if slices.Compare(v, minVersion) < 0 {
-		e.What = fmt.Sprintf("Claude Code %d.%d.%d is too old; How and Huh need 2.1.314 or later.", v[0], v[1], v[2])
+		e.What = fmt.Sprintf("Claude Code %d.%d.%d is too old; How and Huh need %s or later.", v[0], v[1], v[2], floor)
 		return e
 	}
 	return nil
