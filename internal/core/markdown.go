@@ -3,8 +3,11 @@ package core
 import (
 	"fmt"
 	"io"
+	"os"
 
 	"charm.land/glamour/v2"
+	"charm.land/glamour/v2/styles"
+	"charm.land/lipgloss/v2"
 )
 
 // printMarkdown writes md to w: rendered with glamour when w is a TTY, else
@@ -14,9 +17,19 @@ func printMarkdown(p Process, w io.Writer, tty bool, md string) error {
 		_, err := fmt.Fprintln(w, md)
 		return err
 	}
-	r, err := glamour.NewTermRenderer(glamour.WithStandardStyle("dark"))
+	style := p.getenv("GLAMOUR_STYLE")
+	switch {
+	case p.getenv("NO_COLOR") != "": // any value, as no-color.org says
+		style = styles.NoTTYStyle
+	case style != "":
+	case p.Dark == nil || p.Dark(w):
+		style = styles.DarkStyle
+	default:
+		style = styles.LightStyle
+	}
+	r, err := glamour.NewTermRenderer(glamour.WithStylePath(style))
 	if err != nil {
-		return err
+		return fmt.Errorf("GLAMOUR_STYLE: %w", err)
 	}
 	out, err := r.Render(md)
 	if err != nil {
@@ -24,4 +37,14 @@ func printMarkdown(p Process, w io.Writer, tty bool, md string) error {
 	}
 	_, err = io.WriteString(w, out)
 	return err
+}
+
+// DarkBackground asks the terminal behind w for its background color, and
+// says dark when it can't tell.
+func DarkBackground(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	// Query and read the reply through w itself: stdin may be a pipe
+	// (pbpaste | huh), but a terminal's fds are all open read-write. Checked
+	// on a pty with lipgloss v2.1.1; (stdin, w) fails there.
+	return !ok || lipgloss.HasDarkBackground(f, f)
 }

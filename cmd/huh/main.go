@@ -21,5 +21,6 @@ func main() {
 		Stderr:    os.Stderr,
 		Env:       os.Environ(),
 		OS:        core.DetectOS(),
+		Dark:      core.DarkBackground,
 	}, os.Args[1:]))
 }

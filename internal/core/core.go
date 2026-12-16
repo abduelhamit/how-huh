@@ -30,6 +30,9 @@ type Process struct {
 	Stdout, Stderr                 io.Writer
 	Env                            []string // KEY=VALUE, as os.Environ returns it
 	OS                             string   // the Context os line, from DetectOS
+	// Dark reports whether the terminal behind a stream has a dark
+	// background; DarkBackground asks the terminal. Nil means dark.
+	Dark func(io.Writer) bool
 }
 
 func (p Process) getenv(key string) string {

@@ -293,3 +293,49 @@ func TestNonTTYStdoutGetsRawMarkdown(t *testing.T) {
 		t.Errorf("exit %d, stdout %q; want the raw markdown", r.code, r.stdout)
 	}
 }
+
+func TestStyleFollowsBackgroundGLAMOUR_STYLEAndNO_COLOR(t *testing.T) {
+	tests := []struct {
+		name string
+		dark bool
+		env  []string
+		want string // a style's text color, or "" for no ANSI codes at all
+	}{
+		{"dark background", true, nil, darkText},
+		{"light background", false, nil, lightText},
+		{"GLAMOUR_STYLE over a dark background", true, []string{"GLAMOUR_STYLE=light"}, lightText},
+		{"GLAMOUR_STYLE over a light background", false, []string{"GLAMOUR_STYLE=dark"}, darkText},
+		{"NO_COLOR", true, []string{"NO_COLOR=1"}, ""},
+		{"NO_COLOR over GLAMOUR_STYLE", true, []string{"NO_COLOR=yes", "GLAMOUR_STYLE=dark"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{
+				StdoutTTY: true,
+				Env:       append(tt.env, zshEnglish...),
+				Dark:      func(io.Writer) bool { return tt.dark },
+			}, "ls", "-l")
+			if r.code != 0 {
+				t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+			}
+			if !strings.Contains(r.stdout, "•") {
+				t.Errorf("stdout isn't rendered:\n%s", r.stdout)
+			}
+			switch {
+			case tt.want == "" && strings.Contains(r.stdout, "\x1b"):
+				t.Errorf("stdout has ANSI codes:\n%q", r.stdout)
+			case tt.want != "" && !strings.Contains(r.stdout, tt.want):
+				t.Errorf("stdout lacks %q:\n%q", tt.want, r.stdout)
+			}
+		})
+	}
+}
+
+func TestUnknownGLAMOUR_STYLEFails(t *testing.T) {
+	r := runHuhWith(t, &fakeBackend{answer: markdown}, core.Process{
+		StdoutTTY: true, Env: append([]string{"GLAMOUR_STYLE=nope"}, zshEnglish...),
+	}, "ls")
+	if r.code != 1 || !strings.HasPrefix(r.stderr, "huh: couldn't render the explanation.\n") || !strings.Contains(r.stderr, "GLAMOUR_STYLE") {
+		t.Errorf("exit %d, stderr %q", r.code, r.stderr)
+	}
+}
