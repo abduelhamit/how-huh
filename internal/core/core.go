@@ -13,6 +13,7 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/huh/v2/spinner"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/colorprofile"
 )
@@ -27,13 +28,15 @@ type Backend interface {
 // Process is what the core sees of the process and the machine, injected so
 // tests can drive it.
 type Process struct {
-	Stdin          io.Reader
-	StdinTTY       bool
-	StderrTTY      bool
-	Stdout, Stderr io.Writer
-	Env            []string // KEY=VALUE, as os.Environ returns it
-	OS             string   // the Context os line, from DetectOS
-	Tools          []string // How's installed tools, from InstalledTools
+	Stdin                          io.Reader
+	StdinTTY, StdoutTTY, StderrTTY bool
+	Stdout, Stderr                 io.Writer
+	Env                            []string // KEY=VALUE, as os.Environ returns it
+	OS                             string   // the Context os line, from DetectOS
+	Tools                          []string // How's installed tools, from InstalledTools
+	// Dark reports whether the terminal behind a stream has a dark
+	// background; DarkBackground asks the terminal. Nil means dark.
+	Dark func(io.Writer) bool
 }
 
 func (p Process) getenv(key string) string {
@@ -71,6 +74,31 @@ func (p Process) language() string {
 	return "en"
 }
 
+// ask calls b.Ask, with a spinner on stderr while it waits when stderr is a
+// TTY. Ctrl-C there cancels the request and gives tea.ErrInterrupted.
+func ask(ctx context.Context, b Backend, p Process, system, user string, schema map[string]any) (string, error) {
+	if !p.StderrTTY {
+		return b.Ask(ctx, system, user, schema)
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()   // the spinner's Ctrl-C ends the spinner, not the request
+	var in io.Reader // Ctrl-C comes as SIGINT; a nil input also keeps bubbletea from opening /dev/tty
+	if p.StdinTTY {
+		in = p.Stdin // Ctrl-C comes as a key
+	}
+	var answer string
+	var err error
+	spinErr := spinner.New().Title("Asking Claude…").Context(ctx).WithOutput(p.Stderr).WithInput(in).
+		ActionWithErr(func(ctx context.Context) error {
+			answer, err = b.Ask(ctx, system, user, schema) // a cut-off answer comes with an error
+			return nil
+		}).Run()
+	if spinErr != nil {
+		return "", spinErr
+	}
+	return answer, err
+}
+
 // Error is a failure as the user sees it: what failed, the underlying error
 // verbatim, and the next step. Backends return it so line 1 can name the Route.
 type Error struct {
@@ -91,6 +119,16 @@ func (r *Refusal) Error() string { return strings.TrimSpace("Claude declined to 
 // the partial answer with it.
 var ErrCutOff = errors.New("the answer was cut off at max_tokens")
 
+// styled says whether to style output to w: only on a TTY without NO_COLOR.
+// It then gives w wrapped to fit the styles to the terminal (TERM=dumb strips
+// them).
+func styled(p Process, w io.Writer, tty bool) (io.Writer, bool) {
+	if !tty || p.getenv("NO_COLOR") != "" {
+		return w, false
+	}
+	return &colorprofile.Writer{Forward: w, Profile: colorprofile.Env(p.Env)}, true
+}
+
 // fail prints err in the three-line shape on stderr and returns exit code 1.
 // On a TTY without NO_COLOR the prefix is bold red, line 2 dim and the
 // `backticked` commands bold.
@@ -99,10 +137,9 @@ func fail(p Process, prog string, err error) int {
 	if !errors.As(err, &e) {
 		e = &Error{What: "couldn't get an answer from Claude.", Detail: err.Error()}
 	}
-	w := p.Stderr
+	w, color := styled(p, p.Stderr, p.StderrTTY)
 	style := func(_ lipgloss.Style, s string) string { return s }
-	if p.StderrTTY && p.getenv("NO_COLOR") == "" {
-		w = &colorprofile.Writer{Forward: p.Stderr, Profile: colorprofile.Env(p.Env)} // e.g. TERM=dumb strips it
+	if color {
 		style = func(st lipgloss.Style, s string) string { return st.Render(s) }
 	}
 	bold := lipgloss.NewStyle().Bold(true)

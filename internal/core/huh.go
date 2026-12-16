@@ -3,7 +3,12 @@ package core
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -33,10 +38,32 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 	if cmd == "" {
 		return code
 	}
-	answer, err := b.Ask(ctx, huhPrompt, userMessage(p, "command", cmd), nil)
-	if err != nil {
+	answer, err := ask(ctx, b, p, huhPrompt, userMessage(p, "command", cmd), nil)
+	var refusal *Refusal
+	cutOff := errors.Is(err, ErrCutOff)
+	switch {
+	case errors.Is(err, tea.ErrInterrupted):
+		return 130
+	case errors.As(err, &refusal), (err == nil || cutOff) && strings.TrimSpace(answer) == "":
+		detail := "" // the model's text, if any
+		if refusal != nil {
+			detail = refusal.Text
+		}
+		return fail(p, "huh", &Error{What: "Claude gave no explanation for that.", Detail: detail, Next: "Try rephrasing the task."})
+	case err != nil && !cutOff:
 		return fail(p, "huh", err)
 	}
-	fmt.Fprintln(p.Stdout, answer)
+	if err := printMarkdown(p, p.Stdout, p.StdoutTTY, answer); err != nil {
+		return fail(p, "huh", &Error{What: "couldn't render the explanation.", Detail: err.Error()})
+	}
+	if cutOff {
+		w, color := styled(p, p.Stderr, p.StderrTTY)
+		note := "(explanation cut off)"
+		if color {
+			note = lipgloss.NewStyle().Faint(true).Render(note)
+		}
+		fmt.Fprintln(w, note)
+		return 1
+	}
 	return 0
 }
