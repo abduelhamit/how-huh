@@ -8,6 +8,7 @@ import (
 	"charm.land/glamour/v2"
 	"charm.land/glamour/v2/styles"
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/term"
 )
 
 // printMarkdown writes md to w: rendered with glamour when w is a TTY, else
@@ -27,7 +28,13 @@ func printMarkdown(p Process, w io.Writer, tty bool, md string) error {
 	default:
 		style = styles.LightStyle
 	}
-	r, err := glamour.NewTermRenderer(glamour.WithStylePath(style))
+	width := 80 // glamour's default; it pads every line to the width
+	if f, ok := w.(*os.File); ok {
+		if cols, _, err := term.GetSize(f.Fd()); err == nil && cols < width {
+			width = cols
+		}
+	}
+	r, err := glamour.NewTermRenderer(glamour.WithStylePath(style), glamour.WithWordWrap(width))
 	if err != nil {
 		return fmt.Errorf("GLAMOUR_STYLE: %w", err)
 	}
