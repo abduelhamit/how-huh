@@ -44,11 +44,17 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 	if err != nil {
 		return "", &core.Error{What: "couldn't get an answer from the Anthropic API.", Detail: err.Error()}
 	}
+	if msg.StopReason == anthropic.StopReasonRefusal {
+		return "", &core.Refusal{Text: msg.StopDetails.Explanation}
+	}
 	var text strings.Builder
 	for _, b := range msg.Content {
 		if b.Type == "text" {
 			text.WriteString(b.Text)
 		}
+	}
+	if msg.StopReason == anthropic.StopReasonMaxTokens {
+		return text.String(), core.ErrCutOff
 	}
 	return text.String(), nil
 }
