@@ -1,0 +1,59 @@
+// Package core is what How and Huh share: input rules, the Context, the
+// user message, the prompts and the error shape. Backends only transport.
+package core
+
+import (
+	"context"
+	"io"
+	"strings"
+)
+
+// Backend is an AI service How and Huh send their requests to. The core
+// writes system and user; a nil schema asks for markdown text, a non-nil one
+// for JSON matching it.
+type Backend interface {
+	Ask(ctx context.Context, system, user string, schema map[string]any) (string, error)
+}
+
+// Process is what the core sees of the process and the machine, injected so
+// tests can drive it.
+type Process struct {
+	Stdin          io.Reader
+	Stdout, Stderr io.Writer
+	Env            []string // KEY=VALUE, as os.Environ returns it
+	OS             string   // the Context os line, from DetectOS
+}
+
+func (p Process) getenv(key string) string {
+	for _, kv := range p.Env {
+		if k, v, _ := strings.Cut(kv, "="); k == key {
+			return v
+		}
+	}
+	return ""
+}
+
+// userMessage builds the one user message both Routes send: the Context, then
+// the text wrapped in tag.
+func userMessage(p Process, tag, text string) string {
+	shell := p.getenv("SHELL")
+	shell = shell[strings.LastIndex(shell, "/")+1:]
+	return "<context>\nos: " + p.OS + "\nshell: " + shell + "\nanswer language: " + p.language() + "\n</context>\n" +
+		"<" + tag + ">\n" + text + "\n</" + tag + ">"
+}
+
+// language is the language part of the first non-empty locale variable
+// (de_DE.UTF-8 gives de), or en when there's none, C or POSIX.
+func (p Process) language() string {
+	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
+		if v := p.getenv(key); v != "" {
+			lang, _, _ := strings.Cut(v, "_")
+			lang, _, _ = strings.Cut(lang, ".")
+			if lang == "C" || lang == "POSIX" {
+				break
+			}
+			return lang
+		}
+	}
+	return "en"
+}

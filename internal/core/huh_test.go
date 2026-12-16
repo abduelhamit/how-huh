@@ -1,0 +1,108 @@
+package core_test
+
+import (
+	"bytes"
+	"context"
+	_ "embed"
+	"strings"
+	"testing"
+
+	"github.com/abduelhamit/how-huh/internal/core"
+)
+
+//go:embed prompts/huh.md
+var huhPrompt string
+
+type call struct {
+	system, user string
+	schema       map[string]any
+}
+
+// fakeBackend records each Ask and replies with a scripted answer or error.
+type fakeBackend struct {
+	calls  []call
+	answer string
+	err    error
+}
+
+func (f *fakeBackend) Ask(_ context.Context, system, user string, schema map[string]any) (string, error) {
+	f.calls = append(f.calls, call{system, user, schema})
+	return f.answer, f.err
+}
+
+type result struct {
+	code           int
+	stdout, stderr string
+	calls          []call
+}
+
+// runHuh runs Huh the way main does, on a non-TTY stdin holding stdin.
+func runHuh(t *testing.T, b *fakeBackend, env []string, stdin string, args ...string) result {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := core.Huh(context.Background(), b, core.Process{
+		Stdin:  strings.NewReader(stdin),
+		Stdout: &out,
+		Stderr: &errb,
+		Env:    env,
+		OS:     "macOS 15.5",
+	}, args)
+	return result{code, out.String(), errb.String(), b.calls}
+}
+
+var zshEnglish = []string{"SHELL=/bin/zsh", "LANG=en_US.UTF-8"}
+
+func TestArgumentsAreJoinedIntoTheCommand(t *testing.T) {
+	b := &fakeBackend{answer: "Lists files."}
+	r := runHuh(t, b, zshEnglish, "ignored stdin", "ls", "-la", "/tmp")
+
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	if r.stdout != "Lists files.\n" {
+		t.Errorf("stdout = %q", r.stdout)
+	}
+	if len(r.calls) != 1 {
+		t.Fatalf("%d Backend calls, want 1", len(r.calls))
+	}
+	c := r.calls[0]
+	want := "<context>\nos: macOS 15.5\nshell: zsh\nanswer language: en\n</context>\n<command>\nls -la /tmp\n</command>"
+	if c.user != want {
+		t.Errorf("user message:\n%s\nwant:\n%s", c.user, want)
+	}
+	if c.system != huhPrompt {
+		t.Errorf("system prompt is not huh.md unchanged")
+	}
+	if c.schema != nil {
+		t.Errorf("schema = %v, want nil", c.schema)
+	}
+}
+
+func TestContextFollowsTheEnv(t *testing.T) {
+	tests := []struct {
+		name      string
+		env       []string
+		wantShell string
+		wantLang  string
+	}{
+		{"LANG", []string{"SHELL=/bin/zsh", "LANG=de_DE.UTF-8"}, "zsh", "de"},
+		{"LC_ALL wins", []string{"SHELL=/bin/zsh", "LC_ALL=fr_FR.UTF-8", "LC_MESSAGES=es_ES", "LANG=de_DE"}, "zsh", "fr"},
+		{"empty LC_ALL is skipped", []string{"SHELL=/bin/zsh", "LC_ALL=", "LC_MESSAGES=es_ES", "LANG=de_DE"}, "zsh", "es"},
+		{"no region", []string{"SHELL=/bin/zsh", "LANG=ja"}, "zsh", "ja"},
+		{"unset", []string{"SHELL=/bin/zsh"}, "zsh", "en"},
+		{"C", []string{"SHELL=/bin/zsh", "LANG=C"}, "zsh", "en"},
+		{"C.UTF-8", []string{"SHELL=/bin/zsh", "LC_ALL=C.UTF-8", "LANG=de_DE.UTF-8"}, "zsh", "en"},
+		{"POSIX", []string{"SHELL=/bin/zsh", "LANG=POSIX"}, "zsh", "en"},
+		{"unknown shell as is", []string{"SHELL=/opt/homebrew/bin/nu", "LANG=en_GB.UTF-8"}, "nu", "en"},
+		{"fish", []string{"SHELL=/usr/bin/fish", "LANG=en_US.UTF-8"}, "fish", "en"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runHuh(t, &fakeBackend{answer: "x"}, tt.env, "", "pwd")
+			want := "<context>\nos: macOS 15.5\nshell: " + tt.wantShell + "\nanswer language: " + tt.wantLang + "\n</context>\n"
+			if !strings.HasPrefix(r.calls[0].user, want) {
+				t.Errorf("user message:\n%s\nwant prefix:\n%s", r.calls[0].user, want)
+			}
+		})
+	}
+}
