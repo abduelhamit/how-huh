@@ -1,0 +1,1 @@
+rg fd bat eza fzf tree jq yq sd watch pv parallel gsed gawk gdate gfind ggrep gxargs gtimeout curl wget rsync brew apt dnf pacman zypper apk nix flatpak snap git gh docker podman kubectl python3 node ffmpeg magick convert exiftool 7z zstd xclip xsel wl-copy
