@@ -417,3 +417,33 @@ func TestRefusalOrEmptyAnswerIsNoExplanation(t *testing.T) {
 		})
 	}
 }
+
+func TestCutOffShowsThePartialExplanationAndANoteAndExits1(t *testing.T) {
+	tests := []struct {
+		name string
+		p    core.Process
+		dim  bool
+	}{
+		{"plain on a pipe", core.Process{Env: zshEnglish}, false},
+		{"dim on a TTY", core.Process{StderrTTY: true, Env: zshEnglish}, true},
+		{"plain with NO_COLOR", core.Process{StderrTTY: true, Env: append([]string{"NO_COLOR=1"}, zshEnglish...)}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := runHuhWith(t, &fakeBackend{answer: "Lists files in", err: core.ErrCutOff}, tt.p, "ls")
+			if r.code != 1 || r.stdout != "Lists files in\n" || !strings.HasSuffix(ansi.Strip(r.stderr), "(explanation cut off)\n") {
+				t.Errorf("exit %d, stdout %q, stderr %q; want 1, the partial text, the note", r.code, r.stdout, r.stderr)
+			}
+			if dim := strings.Contains(r.stderr, "\x1b[2m(explanation cut off)"); dim != tt.dim {
+				t.Errorf("note dim = %v, want %v: %q", dim, tt.dim, r.stderr)
+			}
+		})
+	}
+}
+
+func TestCutOffWithNothingSoFarIsNoExplanation(t *testing.T) {
+	r := runHuhWith(t, &fakeBackend{err: core.ErrCutOff}, core.Process{Env: zshEnglish}, "ls")
+	if r.code != 1 || r.stdout != "" || r.stderr != "huh: Claude gave no explanation for that.\nTry rephrasing the task.\n" {
+		t.Errorf("exit %d, stdout %q, stderr %q", r.code, r.stdout, r.stderr)
+	}
+}

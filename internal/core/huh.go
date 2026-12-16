@@ -10,6 +10,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
 )
 
 // huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -70,17 +71,25 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 		return 2
 	}
 	answer, err := ask(ctx, b, p, huhPrompt, userMessage(p, "command", cmd), nil)
-	if errors.Is(err, tea.ErrInterrupted) {
+	cutOff := errors.Is(err, ErrCutOff)
+	switch {
+	case errors.Is(err, tea.ErrInterrupted):
 		return 130
-	}
-	if errors.Is(err, ErrRefused) || err == nil && strings.TrimSpace(answer) == "" {
+	case errors.Is(err, ErrRefused), (err == nil || cutOff) && strings.TrimSpace(answer) == "":
 		return fail(p, "huh", &Error{What: "Claude gave no explanation for that.", Detail: strings.TrimSpace(answer), Next: "Try rephrasing the task."})
-	}
-	if err != nil {
+	case err != nil && !cutOff:
 		return fail(p, "huh", err)
 	}
 	if err := printMarkdown(p, p.Stdout, p.StdoutTTY, answer); err != nil {
 		return fail(p, "huh", &Error{What: "couldn't render the explanation.", Detail: err.Error()})
+	}
+	if cutOff {
+		note := "(explanation cut off)"
+		if p.StderrTTY && p.getenv("NO_COLOR") == "" {
+			note = lipgloss.NewStyle().Faint(true).Render(note)
+		}
+		fmt.Fprintln(p.Stderr, note)
+		return 1
 	}
 	return 0
 }
