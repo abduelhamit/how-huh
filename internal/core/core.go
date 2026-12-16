@@ -13,6 +13,8 @@ import (
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/huh/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/colorprofile"
 )
 
 // Backend is an AI service How and Huh send their requests to. The core
@@ -27,6 +29,7 @@ type Backend interface {
 type Process struct {
 	Stdin          io.Reader
 	StdinTTY       bool
+	StderrTTY      bool
 	Stdout, Stderr io.Writer
 	Env            []string // KEY=VALUE, as os.Environ returns it
 	OS             string   // the Context os line, from DetectOS
@@ -89,17 +92,45 @@ func (r *Refusal) Error() string { return strings.TrimSpace("Claude declined to 
 var ErrCutOff = errors.New("the answer was cut off at max_tokens")
 
 // fail prints err in the three-line shape on stderr and returns exit code 1.
+// On a TTY without NO_COLOR the prefix is bold red, line 2 dim and the
+// `backticked` commands bold.
 func fail(p Process, prog string, err error) int {
 	var e *Error
 	if !errors.As(err, &e) {
 		e = &Error{What: "couldn't get an answer from Claude.", Detail: err.Error()}
 	}
-	fmt.Fprintf(p.Stderr, "%s: %s\n", prog, e.What)
+	w := p.Stderr
+	style := func(_ lipgloss.Style, s string) string { return s }
+	if p.StderrTTY && p.getenv("NO_COLOR") == "" {
+		w = &colorprofile.Writer{Forward: p.Stderr, Profile: colorprofile.Env(p.Env)} // e.g. TERM=dumb strips it
+		style = func(st lipgloss.Style, s string) string { return st.Render(s) }
+	}
+	bold := lipgloss.NewStyle().Bold(true)
+	commands := func(s string) string {
+		var b strings.Builder
+		parts := strings.Split(s, "`")
+		for i, part := range parts {
+			switch {
+			case i%2 == 0:
+				b.WriteString(part)
+			case i < len(parts)-1:
+				b.WriteString(style(bold, "`"+part+"`"))
+			default: // an unclosed backtick
+				b.WriteString("`" + part)
+			}
+		}
+		return b.String()
+	}
+
+	fmt.Fprintln(w, style(bold.Foreground(lipgloss.Red), prog+":"), commands(e.What))
 	if e.Detail != "" {
-		fmt.Fprintf(p.Stderr, "  %s\n", strings.ReplaceAll(e.Detail, "\n", "\n  "))
+		// Line by line: lipgloss pads a multi-line block to its widest line.
+		for _, line := range strings.Split(e.Detail, "\n") {
+			fmt.Fprintln(w, style(lipgloss.NewStyle().Faint(true), "  "+line))
+		}
 	}
 	if e.Next != "" {
-		fmt.Fprintln(p.Stderr, e.Next)
+		fmt.Fprintln(w, commands(e.Next))
 	}
 	return 1
 }
