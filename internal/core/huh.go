@@ -3,9 +3,12 @@ package core
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"io"
 	"strings"
+
+	"charm.land/huh/v2"
 )
 
 // huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
@@ -42,7 +45,18 @@ func Huh(ctx context.Context, b Backend, p Process, args []string) int {
 		}
 	}
 	cmd := strings.Join(args, " ")
-	if len(args) == 0 {
+	switch {
+	case len(args) > 0:
+	case p.StdinTTY:
+		in, err := prompt(p, "Which command should I explain?")
+		if errors.Is(err, huh.ErrUserAborted) {
+			return 130
+		}
+		if err != nil {
+			return fail(p, "huh", &Error{What: "couldn't show the prompt.", Detail: err.Error()})
+		}
+		cmd = in
+	default:
 		in, err := io.ReadAll(p.Stdin)
 		if err != nil {
 			return fail(p, "huh", &Error{What: "couldn't read the command from stdin.", Detail: err.Error()})

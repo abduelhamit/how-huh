@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	_ "embed"
+	"io"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/abduelhamit/how-huh/internal/core"
 )
@@ -193,5 +195,66 @@ func TestVersion(t *testing.T) {
 	r := runHuh(t, &fakeBackend{}, zshEnglish, "", "--version")
 	if r.code != 0 || !strings.HasPrefix(r.stdout, "huh ") || len(r.calls) != 0 {
 		t.Errorf("exit %d, stdout %q, %d calls", r.code, r.stdout, len(r.calls))
+	}
+}
+
+// runHuhAtPrompt runs bare Huh on a TTY stdin and types keys into its prompt,
+// pausing between them so a lone Esc isn't read as an escape sequence.
+func runHuhAtPrompt(t *testing.T, b *fakeBackend, keys ...string) result {
+	t.Helper()
+	pr, pw := io.Pipe()
+	go func() {
+		for _, k := range keys {
+			time.Sleep(50 * time.Millisecond)
+			pw.Write([]byte(k))
+		}
+	}()
+	t.Cleanup(func() { pw.Close() })
+	var out, errb bytes.Buffer
+	code := core.Huh(context.Background(), b, core.Process{
+		Stdin:    pr,
+		StdinTTY: true,
+		Stdout:   &out,
+		Stderr:   &errb,
+		Env:      zshEnglish,
+		OS:       "macOS 15.5",
+	}, nil)
+	return result{code, out.String(), errb.String(), b.calls}
+}
+
+func TestBareHuhOnATTYAsksForTheCommand(t *testing.T) {
+	r := runHuhAtPrompt(t, &fakeBackend{answer: "Shows the time."}, "date -u", "\r")
+	if r.code != 0 {
+		t.Fatalf("exit %d, stderr %q", r.code, r.stderr)
+	}
+	if !strings.Contains(r.stderr, "Which command should I explain?") {
+		t.Errorf("stderr lacks the prompt: %q", r.stderr)
+	}
+	if !strings.HasSuffix(r.calls[0].user, "<command>\ndate -u\n</command>") {
+		t.Errorf("user message:\n%s", r.calls[0].user)
+	}
+	if r.stdout != "Shows the time.\n" {
+		t.Errorf("stdout = %q", r.stdout)
+	}
+}
+
+func TestEmptyAnswerAtThePromptPrintsUsage(t *testing.T) {
+	r := runHuhAtPrompt(t, &fakeBackend{}, "  ", "\r")
+	if r.code != 2 || !strings.Contains(r.stderr, "Usage: huh") || len(r.calls) != 0 {
+		t.Errorf("exit %d, stderr %q, %d calls", r.code, r.stderr, len(r.calls))
+	}
+}
+
+func TestEscOrCtrlCAtThePromptExits130(t *testing.T) {
+	for name, key := range map[string]string{"Esc": "\x1b", "Ctrl-C": "\x03"} {
+		t.Run(name, func(t *testing.T) {
+			r := runHuhAtPrompt(t, &fakeBackend{}, "ls", key)
+			if r.code != 130 {
+				t.Errorf("exit %d, want 130; stderr %q", r.code, r.stderr)
+			}
+			if r.stdout != "" || len(r.calls) != 0 {
+				t.Errorf("stdout %q, %d calls; want none", r.stdout, len(r.calls))
+			}
+		})
 	}
 }

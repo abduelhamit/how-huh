@@ -9,6 +9,10 @@ import (
 	"io"
 	"runtime/debug"
 	"strings"
+
+	"charm.land/bubbles/v2/key"
+	tea "charm.land/bubbletea/v2"
+	"charm.land/huh/v2"
 )
 
 // Backend is an AI service How and Huh send their requests to. The core
@@ -22,6 +26,7 @@ type Backend interface {
 // tests can drive it.
 type Process struct {
 	Stdin          io.Reader
+	StdinTTY       bool
 	Stdout, Stderr io.Writer
 	Env            []string // KEY=VALUE, as os.Environ returns it
 	OS             string   // the Context os line, from DetectOS
@@ -100,4 +105,19 @@ func Version() string {
 		return bi.Main.Version
 	}
 	return "(devel)"
+}
+
+// prompt asks for one line on stderr. Esc and Ctrl-C give huh.ErrUserAborted.
+func prompt(p Process, title string) (string, error) {
+	var s string
+	km := huh.NewDefaultKeyMap()
+	km.Quit = key.NewBinding(key.WithKeys("ctrl+c", "esc")) // the default is Ctrl-C only
+	err := huh.NewForm(huh.NewGroup(huh.NewInput().Title(title).Value(&s))).
+		WithShowHelp(false).WithKeyMap(km).
+		// A terminal reports its own size; other writers (tests) need one to draw at all.
+		// It must come first: it replaces the form's program options.
+		WithProgramOptions(tea.WithWindowSize(80, 24)).
+		WithInput(p.Stdin).WithOutput(p.Stderr).
+		Run()
+	return s, err
 }
