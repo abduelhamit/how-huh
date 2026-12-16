@@ -99,7 +99,11 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 	case cmd == "":
 		return code
 	case p.StdinTTY && (p.StdoutTTY || p.getenv("HOWHUH_WRAPPER") != ""): // never through /dev/tty
-		return menu(ctx, b, p, []string{task}, cmd)
+		code := menu(ctx, b, p, []string{task}, cmd)
+		if code == 0 { // a Run it whose command failed waits for a later run too
+			offerWrapper(p)
+		}
+		return code
 	}
 	fmt.Fprintln(p.Stdout, cmd)
 	return 0

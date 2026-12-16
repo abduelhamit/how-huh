@@ -35,6 +35,13 @@ func runMenu(t *testing.T, b *fakeBackend, env []string, keys ...string) result 
 // and the given stdout.
 func runMenuWith(t *testing.T, b *fakeBackend, stdoutTTY bool, env, args []string, keys ...string) result {
 	t.Helper()
+	return runMenuAs(t, b, core.Process{StdoutTTY: stdoutTTY, Env: env, OS: "macOS 15.5"}, args, keys...)
+}
+
+// runMenuAs runs How as p, with stdin on a terminal, as runMenu does, and types
+// keys into it.
+func runMenuAs(t *testing.T, b *fakeBackend, p core.Process, args []string, keys ...string) result {
+	t.Helper()
 	// A file, not an io.Pipe: bubbletea can only stop reading a file when a
 	// form ends, so an io.Pipe's reader would eat the next form's keys.
 	pr, pw, err := os.Pipe()
@@ -49,15 +56,8 @@ func runMenuWith(t *testing.T, b *fakeBackend, stdoutTTY bool, env, args []strin
 		}
 	}()
 	var out, errb bytes.Buffer
-	code := core.How(context.Background(), b, core.Process{
-		Stdin:     pr,
-		StdinTTY:  true,
-		StdoutTTY: stdoutTTY,
-		Stdout:    &out,
-		Stderr:    &errb,
-		Env:       env,
-		OS:        "macOS 15.5",
-	}, args)
+	p.Stdin, p.StdinTTY, p.Stdout, p.Stderr = pr, true, &out, &errb
+	code := core.How(context.Background(), b, p, args)
 	return result{code, out.String(), errb.String(), b.calls}
 }
 
@@ -145,7 +145,9 @@ func TestCopyPutsTheCommandOnTheClipboardAndEndsHow(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 
-	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, zshEnglish, pickCopy)
+	// sh, so no Shell wrapper offer follows
+	shEnglish := []string{"SHELL=/bin/sh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
+	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, shEnglish, pickCopy)
 	if r.code != 0 || r.stdout != "" {
 		t.Errorf("exit %d, stdout %q; want 0 and nothing", r.code, r.stdout)
 	}
