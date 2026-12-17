@@ -284,7 +284,9 @@ func TestShellWrapperForBashBefore44DefinesNothing(t *testing.T) {
 		t.Skip("needs a bash before 4.4 at /bin/bash, as on macOS")
 	}
 	file := shellInit(t, t.TempDir(), "bash")
-	out, err := exec.Command(bash, "--norc", "--noprofile", "-c", `source "$1"; type -t how; echo "done $?"`, "bash", file).CombinedOutput()
+	cmd := exec.Command(bash, "--norc", "--noprofile", "-c", `source "$1"; type -t how; echo "done $?"`, "bash", file)
+	cmd.Env = []string{"PATH=/usr/bin:/bin"} // an installed how on PATH would answer type -t
+	out, err := cmd.CombinedOutput()
 	if err != nil || string(out) != "done 1\n" {
 		t.Errorf("sourcing the wrapper in bash %d gave %q, %v; want no how and no error", bashVersion(t, bash), out, err)
 	}
