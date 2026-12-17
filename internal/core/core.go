@@ -232,19 +232,26 @@ func Version() string {
 	return "(devel)"
 }
 
-// input gets the text by the input rules How and Huh share, and answers
-// --help and --version. An empty text means exit with the code.
-func input(p Process, prog, usage, title string, args []string) (string, int) {
-	if len(args) == 1 {
-		switch args[0] {
-		case "--help":
-			fmt.Fprint(p.Stdout, usage)
-			return "", 0
-		case "--version":
-			fmt.Fprintln(p.Stdout, prog, Version())
-			return "", 0
-		}
+// about answers --help or --version as the only argument, and reports
+// whether it did.
+func about(p Process, prog, usage string, args []string) bool {
+	if len(args) != 1 {
+		return false
 	}
+	switch args[0] {
+	case "--help":
+		fmt.Fprint(p.Stdout, usage)
+	case "--version":
+		fmt.Fprintln(p.Stdout, prog, Version())
+	default:
+		return false
+	}
+	return true
+}
+
+// input gets the text by the input rules How and Huh share. An empty text
+// means exit with the code.
+func input(p Process, prog, usage, title string, args []string) (string, int) {
 	text := strings.Join(args, " ")
 	switch {
 	case len(args) > 0:

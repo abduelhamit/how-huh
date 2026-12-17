@@ -34,6 +34,9 @@ Options:
 
 // Huh explains the command in args (or on stdin) and returns the exit code.
 func Huh(ctx context.Context, b Backend, p Process, args []string) int {
+	if about(p, "huh", huhUsage, args) {
+		return 0
+	}
 	cmd, code := input(p, "huh", huhUsage, "Which command should I explain?", args)
 	if cmd == "" {
 		return code

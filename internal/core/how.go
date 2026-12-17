@@ -90,10 +90,12 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 		_, _ = info.Stdout.Write(code)
 		return 0
 	}
+	if about(info, "how", howUsage, args) {
+		return 0
+	}
 	// First, so that a failed or canceled run still makes the offer.
-	help := len(args) == 1 && (args[0] == "--help" || args[0] == "--version")
-	if p.StdinTTY && p.StdoutTTY && !help && offerWrapper(p) {
-		return 130
+	if code := offerWrapper(p); code != 0 {
+		return code
 	}
 	task, code := input(info, "how", howUsage, "What do you want to do?", args)
 	if task == "" {

@@ -75,10 +75,14 @@ func TestRunItRunsTheCommandInAChildShellAndEndsWithItsExitCode(t *testing.T) {
 }
 
 func TestCopyPutsTheCommandOnTheClipboardAndEndsHow(t *testing.T) {
-	clip := filepath.Join(home(t), "clipboard")
-	// sh, so no Shell wrapper offer follows
-	shEnglish := []string{"SHELL=/bin/sh", "LANG=en_US.UTF-8", "TERM=xterm-256color"}
-	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, shEnglish, pickCopy)
+	// A stub pbcopy first on PATH, so Copy succeeds anywhere.
+	dir := t.TempDir()
+	clip := filepath.Join(dir, "clipboard")
+	if err := os.WriteFile(filepath.Join(dir, "pbcopy"), []byte("#!/bin/sh\n/bin/cat > '"+clip+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	r := runMenu(t, &fakeBackend{answer: `{"command":"ls -lS"}`}, zshEnglish, pickCopy)
 	if r.code != 0 || r.stdout != "" {
 		t.Errorf("exit %d, stdout %q; want 0 and nothing", r.code, r.stdout)
 	}

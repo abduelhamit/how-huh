@@ -18,23 +18,6 @@ const (
 	offer    = "[Y/n]"
 )
 
-// home is a temp home with a stub pbcopy first on PATH, so Copy succeeds
-// anywhere. The stub writes what it's given to the home's clipboard file.
-func home(t *testing.T) string {
-	t.Helper()
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "bin")
-	if err := os.Mkdir(bin, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	stub := "#!/bin/sh\n/bin/cat > '" + filepath.Join(dir, "clipboard") + "'\n"
-	if err := os.WriteFile(filepath.Join(bin, "pbcopy"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
-	return dir
-}
-
 // fakeBash is a bash that passes or fails the wrapper's version check,
 // whatever it's asked to run.
 func fakeBash(t *testing.T, ok bool) string {
@@ -54,12 +37,12 @@ func parentIs(parent string) func() string { return func() string { return paren
 // menu for an offer's keys to land in.
 var failing = &fakeBackend{err: &core.Error{What: "couldn't get an answer from Claude Code."}}
 
-// offerAs runs How with args as parent's child in env, types keys, then fails
+// offerAs runs How on task as parent's child in env, types keys, then fails
 // to get an answer and exits 1.
-func offerAs(t *testing.T, parent string, env []string, args []string, keys ...string) result {
+func offerAs(t *testing.T, parent string, env []string, keys ...string) result {
 	t.Helper()
 	p := core.Process{StdinTTY: true, StdoutTTY: true, Env: env, Parent: parentIs(parent)}
-	return run(t, core.How, failing, p, args, keys...)
+	return run(t, core.How, failing, p, task, keys...)
 }
 
 var task = []string{"list files by size"}
@@ -87,8 +70,8 @@ func TestYesToTheWrapperOfferWritesTheLineForTheTargetShell(t *testing.T) {
 		}, "cfg/fish/conf.d/how-huh.fish", fishLine},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := home(t)
-			r := offerAs(t, tt.parent, tt.env(h), task, "\r")
+			h := t.TempDir()
+			r := offerAs(t, tt.parent, tt.env(h), "\r")
 			if r.code != 1 || !strings.Contains(r.stderr, offer) {
 				t.Fatalf("exit %d, stderr:\n%s\nwant 1 and the offer", r.code, ansi.Strip(r.stderr))
 			}
@@ -125,7 +108,7 @@ func TestTheWrapperOfferIsSkippedAndComesBackOnALaterRun(t *testing.T) {
 		"for --version":      {"zsh", nil, true, []string{"--version"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := home(t)
+			h := t.TempDir()
 			env := append([]string{"HOME=" + h}, tt.env...)
 			p := core.Process{StdinTTY: true, StdoutTTY: tt.stdoutTTY, Env: env, Parent: parentIs(tt.parent)}
 			// "n" answers an offer made by mistake, so the test fails rather than hangs.
@@ -133,7 +116,7 @@ func TestTheWrapperOfferIsSkippedAndComesBackOnALaterRun(t *testing.T) {
 			if strings.Contains(r.stderr, offer) || offered(filepath.Join(h, ".local", "state")) {
 				t.Fatalf("offered, or the marker was written; stderr:\n%s", ansi.Strip(r.stderr))
 			}
-			if r := offerAs(t, "zsh", []string{"HOME=" + h}, task, "n\r"); !strings.Contains(r.stderr, offer) {
+			if r := offerAs(t, "zsh", []string{"HOME=" + h}, "n\r"); !strings.Contains(r.stderr, offer) {
 				t.Errorf("a later run doesn't offer; stderr:\n%s", ansi.Strip(r.stderr))
 			}
 		})
@@ -141,7 +124,7 @@ func TestTheWrapperOfferIsSkippedAndComesBackOnALaterRun(t *testing.T) {
 }
 
 func TestTheWrapperOfferComesFirstAndHowCarriesOn(t *testing.T) {
-	h := home(t)
+	h := t.TempDir()
 	p := core.Process{StdinTTY: true, StdoutTTY: true, Env: []string{"HOME=" + h}, Parent: parentIs("zsh")}
 	// Bare, so the task prompt follows the offer; then the menu.
 	r := run(t, core.How, &fakeBackend{answer: `{"command":"ls -lS"}`}, p, nil, "n\r", "list files by size\r", pickCancel)
@@ -155,7 +138,7 @@ func TestTheWrapperOfferComesFirstAndHowCarriesOn(t *testing.T) {
 func TestEscOrCtrlCAtTheWrapperOfferEndsHow(t *testing.T) {
 	for name, key := range map[string]string{"Esc": "\x1b", "Ctrl-C": "\x03"} {
 		t.Run(name, func(t *testing.T) {
-			h := home(t)
+			h := t.TempDir()
 			b := &fakeBackend{answer: `{"command":"ls -lS"}`}
 			p := core.Process{StdinTTY: true, StdoutTTY: true, Env: []string{"HOME=" + h}, Parent: parentIs("zsh")}
 			r := run(t, core.How, b, p, task, key)
@@ -169,7 +152,7 @@ func TestEscOrCtrlCAtTheWrapperOfferEndsHow(t *testing.T) {
 func TestWithoutAHomeTheWrapperOfferWritesNothing(t *testing.T) {
 	cwd := t.TempDir()
 	t.Chdir(cwd)
-	r := offerAs(t, "zsh", []string{"XDG_STATE_HOME=state", "XDG_CONFIG_HOME=cfg"}, task, "\r")
+	r := offerAs(t, "zsh", []string{"XDG_STATE_HOME=state", "XDG_CONFIG_HOME=cfg"}, "\r")
 	entries, _ := os.ReadDir(cwd)
 	if strings.Contains(r.stderr, offer) || len(entries) > 0 {
 		t.Errorf("offered, or wrote %v into the cwd; stderr:\n%s", entries, ansi.Strip(r.stderr))
@@ -179,13 +162,13 @@ func TestWithoutAHomeTheWrapperOfferWritesNothing(t *testing.T) {
 func TestTheWrapperOfferIsShownOnceWhateverTheAnswer(t *testing.T) {
 	for name, answer := range map[string]string{"no": "n\r", "Esc": "\x1b", "yes": "\r"} {
 		t.Run(name, func(t *testing.T) {
-			h := home(t)
+			h := t.TempDir()
 			env := []string{"HOME=" + h, "XDG_STATE_HOME=" + h + "/state"}
-			if r := offerAs(t, "zsh", env, task, answer); !strings.Contains(r.stderr, offer) || !offered(h+"/state") {
+			if r := offerAs(t, "zsh", env, answer); !strings.Contains(r.stderr, offer) || !offered(h+"/state") {
 				t.Fatalf("no offer, or no marker under XDG_STATE_HOME; stderr:\n%s", ansi.Strip(r.stderr))
 			}
 			// "n" answers an offer made again, so the test fails rather than hangs.
-			if r := offerAs(t, "zsh", env, task, "n\r"); r.code != 1 || strings.Contains(r.stderr, offer) {
+			if r := offerAs(t, "zsh", env, "n\r"); r.code != 1 || strings.Contains(r.stderr, offer) {
 				t.Errorf("exit %d, offered again; stderr:\n%s", r.code, ansi.Strip(r.stderr))
 			}
 		})
@@ -193,8 +176,8 @@ func TestTheWrapperOfferIsShownOnceWhateverTheAnswer(t *testing.T) {
 }
 
 func TestNoToTheWrapperOfferSaysWhereToPutTheLine(t *testing.T) {
-	h := home(t)
-	r := offerAs(t, "zsh", []string{"HOME=" + h}, task, "n\r")
+	h := t.TempDir()
+	r := offerAs(t, "zsh", []string{"HOME=" + h}, "n\r")
 	want := "Skipped. To add it later, put `" + zshLine + "` in `" + filepath.Join(h, ".zshrc") + "`.\n"
 	if r.code != 1 || !strings.Contains(ansi.Strip(r.stderr), want) {
 		t.Errorf("exit %d, stderr:\n%s\nwant 1 and:\n%s", r.code, ansi.Strip(r.stderr), want)
@@ -205,24 +188,24 @@ func TestNoToTheWrapperOfferSaysWhereToPutTheLine(t *testing.T) {
 }
 
 func TestYesToTheWrapperOfferAppendsToTheRcFile(t *testing.T) {
-	h := home(t)
+	h := t.TempDir()
 	rc := filepath.Join(h, ".zshrc")
 	if err := os.WriteFile(rc, []byte("export EDITOR=vi"), 0o644); err != nil { // no final newline
 		t.Fatal(err)
 	}
-	offerAs(t, "zsh", []string{"HOME=" + h}, task, "y\r")
+	offerAs(t, "zsh", []string{"HOME=" + h}, "y\r")
 	if got, _ := os.ReadFile(rc); string(got) != "export EDITOR=vi\n"+zshLine+"\n" {
 		t.Errorf(".zshrc = %q, want the old content, then the line on its own", got)
 	}
 }
 
 func TestAFailedWriteSaysWhyAndWhereToPutTheLine(t *testing.T) {
-	h := home(t)
+	h := t.TempDir()
 	notADir := filepath.Join(h, "file")
 	if err := os.WriteFile(notADir, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := offerAs(t, "zsh", []string{"HOME=" + h, "ZDOTDIR=" + notADir}, task, "\r")
+	r := offerAs(t, "zsh", []string{"HOME=" + h, "ZDOTDIR=" + notADir}, "\r")
 	stderr := ansi.Strip(r.stderr)
 	want := "Skipped. To add it later, put `" + zshLine + "` in `" + filepath.Join(notADir, ".zshrc") + "`.\n"
 	if r.code != 1 || !strings.Contains(stderr, "how: couldn't set up the shell wrapper.\n  ") || !strings.Contains(stderr, "not a directory") || !strings.Contains(stderr, want) {
@@ -231,12 +214,12 @@ func TestAFailedWriteSaysWhyAndWhereToPutTheLine(t *testing.T) {
 }
 
 func TestAFailedMarkerWriteIsIgnored(t *testing.T) {
-	h := home(t)
+	h := t.TempDir()
 	notADir := filepath.Join(h, "file")
 	if err := os.WriteFile(notADir, nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	r := offerAs(t, "zsh", []string{"HOME=" + h, "XDG_STATE_HOME=" + notADir}, task, "\r")
+	r := offerAs(t, "zsh", []string{"HOME=" + h, "XDG_STATE_HOME=" + notADir}, "\r")
 	// The one "how:" is failing's.
 	if got, _ := os.ReadFile(filepath.Join(h, ".zshrc")); r.code != 1 || strings.Count(r.stderr, "how:") != 1 || !strings.Contains(string(got), zshLine) {
 		t.Errorf("exit %d, .zshrc %q, stderr:\n%s\nwant 1, the line and no other error", r.code, got, ansi.Strip(r.stderr))
@@ -253,10 +236,10 @@ func TestInALoginBashTheWrapperOfferChecksTheBashInSHELL(t *testing.T) {
 		"$SHELL is no bash": {true, func(t *testing.T) string { return "/bin/zsh" }, false},
 	} {
 		t.Run(name, func(t *testing.T) {
-			h := home(t)
+			h := t.TempDir()
 			t.Setenv("PATH", filepath.Dir(fakeBash(t, tt.pathBashOK))+string(os.PathListSeparator)+os.Getenv("PATH"))
 			// "n" answers an offer made by mistake, so the test fails rather than hangs.
-			r := offerAs(t, "-bash", []string{"HOME=" + h, "SHELL=" + tt.shell(t)}, task, "n\r")
+			r := offerAs(t, "-bash", []string{"HOME=" + h, "SHELL=" + tt.shell(t)}, "n\r")
 			if got := strings.Contains(r.stderr, offer); got != tt.want {
 				t.Errorf("offered = %v, want %v; stderr:\n%s", got, tt.want, ansi.Strip(r.stderr))
 			}

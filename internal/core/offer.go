@@ -13,12 +13,12 @@ import (
 )
 
 // offerWrapper offers once to set up the Shell wrapper for the target shell,
-// unless it's already active, and writes the line that loads it on yes. It
-// reports whether Esc or Ctrl-C ended the offer, which ends How.
-func offerWrapper(p Process) (aborted bool) {
+// on a terminal unless it's already active, and writes the line that loads it
+// on yes. It returns 130 when Esc or Ctrl-C ends the offer, else 0.
+func offerWrapper(p Process) int {
 	home := p.getenv("HOME")
-	if p.wrapped() || !filepath.IsAbs(home) { // else the files would land in the cwd
-		return false
+	if !p.StdinTTY || !p.StdoutTTY || p.wrapped() || !filepath.IsAbs(home) { // else the files would land in the cwd
+		return 0
 	}
 	// xdg is the XDG base directory in key, or fallback under home; a relative
 	// one is invalid, as the XDG spec says.
@@ -31,7 +31,7 @@ func offerWrapper(p Process) (aborted bool) {
 	state := filepath.Join(xdg("XDG_STATE_HOME", ".local/state"), "how-huh")
 	marker := filepath.Join(state, "wrapper-offered")
 	if _, err := os.Stat(marker); err == nil {
-		return false
+		return 0
 	}
 	shell, bin := targetShell(p)
 	line := `command -v how >/dev/null && eval "$(how --shell-init ` + shell + `)"  # how-huh shell wrapper`
@@ -45,14 +45,14 @@ func offerWrapper(p Process) (aborted bool) {
 		check := exec.Command(bin, "-c", string(code)+"\ndeclare -F how >/dev/null")
 		check.Env = p.Env
 		if check.Run() != nil {
-			return false
+			return 0
 		}
 		file = filepath.Join(home, ".bashrc")
 	case "fish":
 		file = filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "fish", "conf.d", "how-huh.fish")
 		line = "command -q how; and how --shell-init fish | source"
 	default:
-		return false
+		return 0
 	}
 	// Before asking: once shown, never again, whatever the answer. A failed
 	// write is ignored; at worst How asks once more.
@@ -63,15 +63,18 @@ func offerWrapper(p Process) (aborted bool) {
 	answer, err := prompt(p, "Set up the shell wrapper, to put commands on your prompt? [Y/n]")
 	if answer = strings.ToLower(strings.TrimSpace(answer)); err != nil || answer != "" && answer != "y" && answer != "yes" {
 		say(p, skipped)
-		return errors.Is(err, huh.ErrUserAborted)
+		if errors.Is(err, huh.ErrUserAborted) {
+			return 130
+		}
+		return 0
 	}
 	if err := writeLine(file, line, shell == "fish"); err != nil {
 		fail(p, "how", &Error{What: "couldn't set up the shell wrapper.", Detail: err.Error(), Next: skipped})
-		return false
+		return 0
 	}
 	fmt.Fprintln(p.Stderr, "Added `"+line+"` to `"+file+"`.")
 	fmt.Fprintln(p.Stderr, "Open a new shell (or source the file) to use it. To remove it, delete that line.")
-	return false
+	return 0
 }
 
 // targetShell names the shell the wrapper is for, and its binary: the parent
