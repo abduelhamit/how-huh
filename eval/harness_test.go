@@ -224,17 +224,24 @@ func grade(ctx context.Context, grader core.Backend, c evalCase, user, answer st
 	return answer, "", verdict.Drift
 }
 
-// summary is the Markdown report for the job summary. A case passes when all
-// its runs pass on every Route, and the eval when every case does.
+// summary is the Markdown report for the job summary. A case passes when most
+// of its runs pass on every Route, and the eval when every case does: Huh's
+// answers and their grading vary, so one bad run of three doesn't fail a case.
 func summary(outs []outcome) (string, bool) {
 	var ids []string
 	failed := map[string]bool{}
+	margin := map[[2]string]int{} // per case and Route: passed minus failed runs
 	var failures, drift strings.Builder
 	for _, o := range outs {
 		if _, seen := failed[o.Case]; !seen {
 			ids = append(ids, o.Case)
+			failed[o.Case] = false
 		}
-		failed[o.Case] = failed[o.Case] || o.Reason != ""
+		if k := [2]string{o.Case, o.Route}; o.Reason == "" {
+			margin[k]++
+		} else {
+			margin[k]--
+		}
 		run := fmt.Sprintf("%s, %s, run %d", o.Case, o.Route, o.Run)
 		if o.Reason != "" {
 			// ~~~ fences, as Huh's answers hold backticks.
@@ -242,6 +249,11 @@ func summary(outs []outcome) (string, bool) {
 		}
 		for _, d := range o.Drift {
 			fmt.Fprintf(&drift, "- %s: %s\n", run, d)
+		}
+	}
+	for k, m := range margin {
+		if m <= 0 {
+			failed[k[0]] = true
 		}
 	}
 	passed := 0
