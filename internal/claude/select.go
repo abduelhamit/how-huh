@@ -16,8 +16,9 @@ import (
 
 // New is the Claude Backend on the Route the user has: the API Route when
 // the SDK's credential chain yields a credential, else the Claude Code Route
-// when claude is on PATH. Only a missing credential falls through; any other
-// API Route failure surfaces from Ask. Either Route takes HOWHUH_MODEL.
+// when claude is on PATH. Only a missing credential falls through, which
+// includes an unnamed default profile without usable credentials, as after
+// `ant auth logout`; any other API Route failure surfaces from Ask. Either Route takes HOWHUH_MODEL.
 func New() core.Backend {
 	model := os.Getenv("HOWHUH_MODEL")
 	api := NewAPI(model)
@@ -38,9 +39,17 @@ func New() core.Backend {
 func (a *API) noCredential() bool {
 	_, err := a.client.Messages.New(context.Background(), anthropic.MessageNewParams{},
 		option.WithHTTPClient(offline{}), option.WithMaxRetries(0))
-	// shortcut: matches the SDK's error text, as NoCredentialsError is internal
-	// (anthropic-sdk-go internal/auth); use errors.As once upstream exports it.
-	return err != nil && strings.Contains(err.Error(), "no Anthropic credentials found")
+	// shortcut: matches the SDK's error text, as NoCredentialsError and
+	// CredentialResolutionError are internal (anthropic-sdk-go internal/auth);
+	// use errors.As once upstream exports them.
+	if err == nil {
+		return false
+	}
+	msg := err.Error()
+	// A profile named in ANTHROPIC_PROFILE is a deliberate choice, so its
+	// failure surfaces, as the SDK's own chain does.
+	return strings.Contains(msg, "no Anthropic credentials found") ||
+		strings.Contains(msg, "credential resolution error") && os.Getenv("ANTHROPIC_PROFILE") == ""
 }
 
 // offline is an HTTP client that sends nothing: reaching it means the SDK

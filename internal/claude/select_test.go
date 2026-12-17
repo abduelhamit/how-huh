@@ -22,16 +22,7 @@ func TestAnAPICredentialWinsOverClaudeCode(t *testing.T) {
 		{"API key", func(t *testing.T) {}},
 		{"ant auth login", func(t *testing.T) {
 			t.Setenv("ANTHROPIC_API_KEY", "")
-			dir := os.Getenv("ANTHROPIC_CONFIG_DIR")
-			for name, content := range map[string]string{
-				"configs/default.json":     `{"authentication":{"type":"user_oauth"}}`,
-				"credentials/default.json": `{"type":"oauth_token","access_token":"dummy"}`,
-			} {
-				os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o700)
-				if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-					t.Fatal(err)
-				}
-			}
+			profile(t, `{"authentication":{"type":"user_oauth"}}`, `{"type":"oauth_token","access_token":"dummy"}`)
 		}},
 	}
 	for _, tt := range tests {
@@ -55,23 +46,53 @@ func TestAnAPICredentialWinsOverClaudeCode(t *testing.T) {
 	}
 }
 
-func TestWithoutACredentialClaudeCodeAnswersAtOnce(t *testing.T) {
-	noCredentials(t)
-	s := stubClaude(t)
-	s.write(t, "reply", fromClaudeCode)
+// profile writes the default profile that `ant auth login` leaves, with no
+// credentials file when credentials is empty.
+func profile(t *testing.T, config, credentials string) {
+	t.Helper()
+	dir := os.Getenv("ANTHROPIC_CONFIG_DIR")
+	for name, content := range map[string]string{"configs/default.json": config, "credentials/default.json": credentials} {
+		if content == "" {
+			continue
+		}
+		os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o700)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
-	start := time.Now()
-	b := claude.New()
-	// The SDK retries its own no-credentials error for about 1.4 s.
-	if d := time.Since(start); d > 500*time.Millisecond {
-		t.Errorf("choosing the Route took %v", d)
+func TestWithoutACredentialClaudeCodeAnswersAtOnce(t *testing.T) {
+	const oauth = `{"authentication":{"type":"user_oauth","client_id":"c"}}`
+	tests := []struct {
+		name  string
+		setup func(t *testing.T)
+	}{
+		{"nothing set", func(t *testing.T) {}},
+		{"after ant auth logout", func(t *testing.T) { profile(t, oauth, "") }},
+		{"no refresh token", func(t *testing.T) { profile(t, oauth, `{"type":"oauth_token","access_token":"dummy"}`) }},
 	}
-	answer, err := b.Ask(context.Background(), "S", "U", nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if answer != "From Claude Code." {
-		t.Errorf("answer = %q, want Claude Code's", answer)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			noCredentials(t)
+			tt.setup(t)
+			s := stubClaude(t)
+			s.write(t, "reply", fromClaudeCode)
+
+			start := time.Now()
+			b := claude.New()
+			// The SDK retries its own no-credentials error for about 1.4 s.
+			if d := time.Since(start); d > 500*time.Millisecond {
+				t.Errorf("choosing the Route took %v", d)
+			}
+			answer, err := b.Ask(context.Background(), "S", "U", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if answer != "From Claude Code." {
+				t.Errorf("answer = %q, want Claude Code's", answer)
+			}
+		})
 	}
 }
 
@@ -88,6 +109,11 @@ func TestOtherAPIFailuresDoNotFallThroughToClaudeCode(t *testing.T) {
 			noCredentials(t)
 			t.Setenv("ANTHROPIC_PROFILE", "nope")
 		}, `ANTHROPIC_PROFILE="nope"`},
+		{"named profile logged out", func(t *testing.T) {
+			noCredentials(t)
+			profile(t, `{"authentication":{"type":"user_oauth","client_id":"c"}}`, "")
+			t.Setenv("ANTHROPIC_PROFILE", "default")
+		}, "credential resolution error"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
