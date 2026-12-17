@@ -333,6 +333,31 @@ func TestACaseFailsWhenOneRouteFails(t *testing.T) {
 	}
 }
 
+func TestACasePassesWhenMostRunsPassOnEachRoute(t *testing.T) {
+	var outs []outcome
+	for _, c := range []struct {
+		id, route string
+		passes    int
+	}{{"huh-a", "API Route", 2}, {"huh-a", "Claude Code Route", 2}, {"huh-b", "API Route", 3}, {"huh-b", "Claude Code Route", 1}} {
+		for run := 1; run <= 3; run++ {
+			o := outcome{Case: c.id, Route: c.route, Run: run, Answer: "Lists.\n"}
+			if run > c.passes {
+				o.Reason = "made-up fact"
+			}
+			outs = append(outs, o)
+		}
+	}
+	report, passed := summary(outs)
+	if passed {
+		t.Error("passed with huh-b passing 1 of 3 runs on the Claude Code Route")
+	}
+	for _, want := range []string{"# Eval: 1 of 2 cases passed", "### huh-a, API Route, run 3"} {
+		if !strings.Contains(report, want) {
+			t.Errorf("summary lacks %q:\n%s", want, report)
+		}
+	}
+}
+
 // Sets every trap off by hand, the way an unhardened claude -p would, so the
 // real check in eval_test.go can only pass because none went off.
 func TestBoobyTrappedFolderReportsEachTrap(t *testing.T) {
