@@ -50,7 +50,10 @@ jobs:
   govulncheck:
     runs-on: ubuntu-latest
     steps:
+      # The action's own pinned checkout inits a SHA-1 repo and can't fetch this SHA-256 one.
+      - uses: actions/checkout@v7
       - uses: golang/govulncheck-action@v1
         with:
           # Latest Go, as releases and Homebrew build with it; go.mod only sets the floor.
           go-version-input: stable
+          repo-checkout: false
