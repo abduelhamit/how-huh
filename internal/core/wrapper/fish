@@ -1,0 +1,15 @@
+# how-huh shell wrapper for fish: Put on prompt fills the prompt with How's command.
+function how
+    if not isatty stdin; or not isatty stdout # piped or captured: How prints the bare command itself
+        command how $argv
+        return
+    end
+    set -l cmd (HOWHUH_WRAPPER=fish command how $argv)
+    set -l code $status
+    # A multi-line command comes as a list; commandline joins it with newlines
+    # (checked on fish 3.7 and 4.9).
+    if test $code -eq 0; and test -n "$cmd"
+        commandline -r -- $cmd
+    end
+    return $code
+end

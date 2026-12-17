@@ -1,0 +1,20 @@
+version: 2
+
+builds:
+  - &build
+    id: how
+    main: ./cmd/how
+    binary: how
+    env: [CGO_ENABLED=0]
+    goos: [darwin, linux]
+    goarch: [amd64, arm64]
+    ldflags: ["-s -w -X github.com/abduelhamit/how-huh/internal/core.version={{.Tag}}"]
+  - <<: *build
+    id: huh
+    main: ./cmd/huh
+    binary: huh
+
+# The default archive (how-huh_<version>_<os>_<arch>.tar.gz, both binaries)
+# and git changelog are what we want; only the checksums name differs.
+checksum:
+  name_template: checksums.txt

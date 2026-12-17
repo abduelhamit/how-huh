@@ -14,4 +14,4 @@ Even hardened, Claude Code adds its own environment block to every request, and 
 
 - **API Route only**: simplest and terms-clean, but locks out everyone without Console API credits or SDK-supported cloud setup.
 - **Reusing the subscription token directly** (keychain, `CLAUDE_CODE_OAUTH_TOKEN`): explicitly forbidden.
-- **Claude Code Route first**: rejected; an API credential in the environment is a deliberate signal, the API Route is about 0.4 s faster, and with `ANTHROPIC_API_KEY` set Claude Code would bill that same key anyway. Only "no credential found" falls through; other API Route errors surface.
+- **Claude Code Route first**: rejected; an API credential in the environment is a deliberate signal, the API Route is about 0.4 s faster, and with `ANTHROPIC_API_KEY` set Claude Code would bill that same key anyway. Only "no credential found" falls through, including a default profile left without usable credentials (as after `ant auth logout`), but not a profile named in `ANTHROPIC_PROFILE`; other API Route errors surface.

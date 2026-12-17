@@ -1,0 +1,16 @@
+# how-huh shell wrapper for zsh: Put on prompt fills the prompt with How's command.
+function how {
+  if [[ ! -t 0 || ! -t 1 ]]; then # piped or captured: How prints the bare command itself
+    command how "$@"
+    return
+  fi
+  local cmd code
+  cmd=$(HOWHUH_WRAPPER=zsh command how "$@")
+  code=$?
+  if (( code == 0 )) && [[ -n $cmd ]]; then
+    print -z -- "$cmd"
+  fi
+  return $code
+}
+# After the function: as an alias, "how" in its definition would expand.
+alias how='noglob how'
