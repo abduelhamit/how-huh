@@ -90,6 +90,11 @@ func How(ctx context.Context, b Backend, p Process, args []string) int {
 		_, _ = info.Stdout.Write(code)
 		return 0
 	}
+	// First, so that a failed or canceled run still makes the offer.
+	help := len(args) == 1 && (args[0] == "--help" || args[0] == "--version")
+	if p.StdinTTY && p.StdoutTTY && !help && offerWrapper(p) {
+		return 130
+	}
 	task, code := input(info, "how", howUsage, "What do you want to do?", args)
 	if task == "" {
 		return code
@@ -120,8 +125,7 @@ func Revise(ctx context.Context, b Backend, p Process, exchange []string) int {
 
 // menu shows cmd and How's actions on stderr until one ends How, and returns
 // the exit code. exchange is what cmd answers: the task, then each earlier
-// command and refinement in turn. Run it and Copy end a successful answer, so
-// they offer the Shell wrapper, whatever the command's exit code.
+// command and refinement in turn.
 func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd string) int {
 	first := huh.NewOption("Run it", "run")
 	if p.wrapped() {
@@ -145,9 +149,7 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 		}
 		switch choice {
 		case "run":
-			code := run(p, cmd)
-			offerWrapper(p)
-			return code
+			return run(p, cmd)
 		case "prompt": // the Shell wrapper puts stdout on the prompt
 			fmt.Fprintln(p.Stdout, cmd)
 			return 0
@@ -157,7 +159,6 @@ func menu(ctx context.Context, b Backend, p Process, exchange []string, cmd stri
 				continue
 			}
 			say(p, "Copied to the clipboard.")
-			offerWrapper(p)
 			return 0 // like Run it, Copy is the end: How has done its job
 		case "revise":
 			more, err := prompt(p, "What should change?")

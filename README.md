@@ -60,7 +60,7 @@ When its output is piped or captured (`how … | pbcopy`), How prints just the c
 
 With the Shell wrapper, How's menu offers **Put on prompt** in place of **Run it**: the command lands on your prompt, to edit and run there, so `cd` and `export` take effect in your shell. Pipes and exit codes work as without it, and in zsh, `?` and `*` in a task need no quoting.
 
-After its first successful answer in zsh, bash 4.4 or later, or fish, How offers once to add the line below for you, and says what it wrote. Whatever you answer, it doesn't ask again; it remembers that in `${XDG_STATE_HOME:-~/.local/state}/how-huh/`.
+The first time you run How on a terminal in zsh, bash 4.4 or later, or fish, it offers once, before anything else, to add the line below for you, and says what it wrote. Whatever you answer, it doesn't ask again; it remembers that in `${XDG_STATE_HOME:-~/.local/state}/how-huh/`.
 
 Or add the line for your shell; it makes `how` load the wrapper code at shell start, so it stays current when you upgrade:
 
