@@ -10,7 +10,8 @@ import (
 	tea "charm.land/bubbletea/v2"
 )
 
-// huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, unchanged.
+// huhPrompt is huh.md from commit 3fc46e9 on prototype/system-prompts, plus the
+// rule against guessing how a command fails, which halved wrong GNU sed facts.
 //
 //go:embed prompts/huh.md
 var huhPrompt string
