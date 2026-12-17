@@ -92,6 +92,9 @@ func run(t *testing.T, cmd func(context.Context, core.Backend, core.Process, []s
 		p.Stdin = pr
 	}
 	p.Stdout, p.Stderr, p.OS = &out, errb, cmp.Or(p.OS, "macOS 15.5")
+	if f, ok := b.(*fakeBackend); ok {
+		f.calls = nil // a fake shared by tests starts each run fresh
+	}
 	code := cmd(context.Background(), b, p, args)
 	r := result{code: code, stdout: out.String(), stderr: errb.String()}
 	if f, ok := b.(*fakeBackend); ok {

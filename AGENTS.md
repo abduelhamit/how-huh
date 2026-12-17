@@ -1,6 +1,6 @@
 **SHA-256 repo**: object IDs are 64 hex characters. An action with its own checkout (e.g. `golang/govulncheck-action`) or a tool that assumes 40-character SHAs fails; check out with `actions/checkout@v7` first.
 
-**Spec**: `docs/spec.md` is the behavior spec for How and Huh; a change to that behavior updates it in the same diff.
+**Spec**: `docs/spec.md` is the behavior spec for How and Huh.
 
 ## Agent skills
 
