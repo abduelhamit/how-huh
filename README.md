@@ -21,8 +21,8 @@ brew install abduelhamit/tap/how-huh
 Or download `how-huh_<version>_<os>_<arch>.tar.gz` for your system from [Releases](https://github.com/abduelhamit/how-huh/releases). Each archive holds both commands. Verify it with the [GitHub CLI](https://cli.github.com), then put `how` and `huh` on your `PATH`:
 
 ```sh
-gh attestation verify how-huh_0.1.0_linux_amd64.tar.gz --repo abduelhamit/how-huh
-tar -xzf how-huh_0.1.0_linux_amd64.tar.gz how huh
+gh attestation verify how-huh_0.2.0_linux_amd64.tar.gz --repo abduelhamit/how-huh
+tar -xzf how-huh_0.2.0_linux_amd64.tar.gz how huh
 ```
 
 Or build from source with Go:
