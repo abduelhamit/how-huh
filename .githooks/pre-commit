@@ -1,0 +1,9 @@
+#!/bin/sh
+# CI's vet, lint and test steps (.github/workflows/ci.yml). Enable once per
+# clone: git config core.hooksPath .githooks
+# shortcut: checks the working tree, not only what's staged; stash unstaged
+# changes first when they'd change the outcome.
+set -e
+go vet -tags eval ./...
+golangci-lint run --build-tags eval
+go test ./...

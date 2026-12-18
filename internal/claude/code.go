@@ -17,13 +17,13 @@ import (
 // Code is the Claude Code Route: the user's own installed, logged-in Claude
 // Code, run hardened (ADR 0001). It never touches a credential.
 type Code struct {
-	model string
+	model, effort string
 }
 
-// NewCode builds the Claude Code Route with model verbatim, or the alias
-// haiku when it's empty.
-func NewCode(model string) *Code {
-	return &Code{model: cmp.Or(model, "haiku")}
+// NewCode builds the Claude Code Route with model and effort verbatim, or
+// defaultModel and defaultEffort when they're empty.
+func NewCode(model, effort string) *Code {
+	return &Code{model: cmp.Or(model, defaultModel), effort: cmp.Or(effort, string(defaultEffort))}
 }
 
 func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
@@ -33,7 +33,7 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 	// The order is load-bearing: --tools takes a list, so the user message
 	// must not follow it.
 	args := []string{"-p", "--safe-mode", "--setting-sources", "user", "--strict-mcp-config", "--tools", "",
-		"--no-session-persistence", "--output-format", "json", "--model", c.model, "--effort", "low",
+		"--no-session-persistence", "--output-format", "json", "--model", c.model, "--effort", c.effort,
 		"--system-prompt", system}
 	if schema != nil {
 		js, err := json.Marshal(schema)
@@ -50,6 +50,7 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	errText := strings.TrimSpace(stderr.String())
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -60,7 +61,7 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 		StructuredOutput json.RawMessage `json:"structured_output"`
 	}
 	if jsonErr := json.Unmarshal(out, &r); jsonErr != nil {
-		detail := strings.TrimSpace(stderr.String())
+		detail := errText
 		if cmd.ProcessState == nil { // it didn't start
 			detail = err.Error()
 		} else {
@@ -74,6 +75,11 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 			r.Result = strings.Join(r.Errors, "\n")
 		}
 		return "", codeError(r.Result)
+	}
+	// Claude Code warns on stderr and answers anyway, as for an unknown
+	// --effort it replaces with its own, so any stderr fails the run.
+	if errText != "" {
+		return "", codeError(errText)
 	}
 	if schema == nil {
 		return r.Result, nil

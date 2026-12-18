@@ -9,6 +9,7 @@ Rules a reviewer checks that no tool enforces. `gofmt`, `go vet`, misspell (US) 
 ## Code
 
 - The step functions behind How and Huh (`input`, `menu`, `explain`, `command`) return the exit code, and each maps `huh.ErrUserAborted` to 130 itself.
+- Fields that play the same role get the same treatment: defaults applied at the same depth, the same naming, the same validation. A field that must differ says why in a comment at its declaration, as `API.model` does.
 
 ## Tests
 

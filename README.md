@@ -42,7 +42,7 @@ How and Huh need no configuration of their own and never ask for, store or read 
 
 An API credential wins; Claude Code is used only when none is found.
 
-How and Huh use Claude Haiku. If your account or gateway only allows certain models, set `HOWHUH_MODEL` to one of them; it is passed as is to the Anthropic API or to Claude Code.
+How and Huh use Claude Haiku. If your account or gateway only allows certain models, set `HOWHUH_MODEL` to one of them; it is passed as is to the Anthropic API or to Claude Code. They run it at high effort; set `HOWHUH_EFFORT` to `low`, `medium`, `xhigh` or `max` to trade accuracy for speed and cost, or the other way.
 
 ## How's menu
 

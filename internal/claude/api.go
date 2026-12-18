@@ -17,24 +17,27 @@ import (
 type API struct {
 	client anthropic.Client
 	model  string // HOWHUH_MODEL, named in the model-not-found hint; empty means Haiku
+	effort anthropic.OutputConfigEffort
 }
 
-// NewAPI builds the API Route with model verbatim, or Haiku when it's empty.
-func NewAPI(model string) *API {
-	return &API{client: anthropic.NewClient(), model: model}
+// NewAPI builds the API Route with model and effort verbatim, or
+// defaultModel and defaultEffort when they're empty.
+func NewAPI(model, effort string) *API {
+	return &API{client: anthropic.NewClient(), model: model, effort: anthropic.OutputConfigEffort(effort)}
 }
 
 func (a *API) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
 	params := anthropic.MessageNewParams{
-		Model: cmp.Or(a.model, anthropic.ModelClaudeHaiku5_5),
+		Model: cmp.Or(a.model, defaultModel),
 		// Huh's explanations and How's commands take a few hundred tokens; the
-		// rest leaves room for the adaptive thinking that low effort may still do.
-		MaxTokens: 2048,
+		// rest is room for adaptive thinking, which reached 1.8k at high effort
+		// and grows with HOWHUH_EFFORT's xhigh and max.
+		MaxTokens: 16384,
 		System:    []anthropic.TextBlockParam{{Text: system}},
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(user))},
-		// No Thinking: {"type":"disabled"} 400s on non-Haiku models HOWHUH_MODEL may pick; effort low keeps it short.
+		// No Thinking: {"type":"disabled"} 400s on non-Haiku models HOWHUH_MODEL may pick.
 		OutputConfig: anthropic.OutputConfigParam{
-			Effort: anthropic.OutputConfigEffortLow,
+			Effort: cmp.Or(a.effort, defaultEffort),
 			Format: anthropic.JSONOutputFormatParam{Schema: schema}, // dropped when schema is nil
 		},
 	}
@@ -63,6 +66,14 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 	}
 	return text.String(), nil
 }
+
+const (
+	// defaultModel is either Route's model when HOWHUH_MODEL is unset.
+	defaultModel = anthropic.ModelClaudeHaiku5_5
+	// defaultEffort is either Route's effort when HOWHUH_EFFORT is unset:
+	// Haiku at low guessed wrong facts in the eval.
+	defaultEffort = anthropic.OutputConfigEffortHigh
+)
 
 // error maps an SDK error to what the user sees: the API's own message, and
 // for an unknown model a pointer to HOWHUH_MODEL.
