@@ -50,6 +50,7 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
+	errText := strings.TrimSpace(stderr.String())
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -60,7 +61,7 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 		StructuredOutput json.RawMessage `json:"structured_output"`
 	}
 	if jsonErr := json.Unmarshal(out, &r); jsonErr != nil {
-		detail := strings.TrimSpace(stderr.String())
+		detail := errText
 		if cmd.ProcessState == nil { // it didn't start
 			detail = err.Error()
 		} else {
@@ -77,8 +78,8 @@ func (c *Code) Ask(ctx context.Context, system, user string, schema map[string]a
 	}
 	// Claude Code warns on stderr and answers anyway, as for an unknown
 	// --effort it replaces with its own, so any stderr fails the run.
-	if s := strings.TrimSpace(stderr.String()); s != "" {
-		return "", codeError(s)
+	if errText != "" {
+		return "", codeError(errText)
 	}
 	if schema == nil {
 		return r.Result, nil

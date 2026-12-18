@@ -23,13 +23,12 @@ type API struct {
 // NewAPI builds the API Route with model and effort verbatim, or
 // defaultModel and defaultEffort when they're empty.
 func NewAPI(model, effort string) *API {
-	return &API{client: anthropic.NewClient(), model: model, effort: cmp.Or(anthropic.OutputConfigEffort(effort), defaultEffort)}
+	return &API{client: anthropic.NewClient(), model: model, effort: anthropic.OutputConfigEffort(effort)}
 }
 
 func (a *API) Ask(ctx context.Context, system, user string, schema map[string]any) (string, error) {
-	model := cmp.Or(a.model, defaultModel)
 	params := anthropic.MessageNewParams{
-		Model: model,
+		Model: cmp.Or(a.model, defaultModel),
 		// Huh's explanations and How's commands take a few hundred tokens; the
 		// rest is room for adaptive thinking, which reached 1.8k at high effort
 		// and grows with HOWHUH_EFFORT's xhigh and max.
@@ -38,7 +37,7 @@ func (a *API) Ask(ctx context.Context, system, user string, schema map[string]an
 		Messages:  []anthropic.MessageParam{anthropic.NewUserMessage(anthropic.NewTextBlock(user))},
 		// No Thinking: {"type":"disabled"} 400s on non-Haiku models HOWHUH_MODEL may pick.
 		OutputConfig: anthropic.OutputConfigParam{
-			Effort: a.effort,
+			Effort: cmp.Or(a.effort, defaultEffort),
 			Format: anthropic.JSONOutputFormatParam{Schema: schema}, // dropped when schema is nil
 		},
 	}
