@@ -13,7 +13,7 @@ Two standalone commands, shipped together as the open-source package `how-huh` (
 - **How** takes a plain-language task and answers with one shell command, written for the user's OS and shell. It then offers a menu: **Run it**, **Copy to clipboard**, **Revise**, **Explain (Huh)**, **Cancel**. When piped or captured, it prints just the command. With the optional **Shell wrapper**, **Run it** becomes **Put on prompt**: the command lands in the user's prompt buffer to edit and run there.
 - **Huh** takes a shell command and answers with a short plain-language explanation, rendered as markdown in the terminal.
 
-Both reach Claude with no configuration. They use the **API Route** when the Anthropic Go SDK finds a credential, else the **Claude Code Route** through the user's own installed, logged-in Claude Code. They never store a credential. They send only a small, documented **Context**, use Haiku at low effort for speed, and fail with up to three lines that say what went wrong and what to do next. Users install them from a Homebrew tap, GitHub Releases or `go install`. On its first interactive run, How offers once to set up its Shell wrapper.
+Both reach Claude with no configuration. They use the **API Route** when the Anthropic Go SDK finds a credential, else the **Claude Code Route** through the user's own installed, logged-in Claude Code. They never store a credential. They send only a small, documented **Context**, use Haiku at high effort for accuracy, and fail with up to three lines that say what went wrong and what to do next. Users install them from a Homebrew tap, GitHub Releases or `go install`. On its first interactive run, How offers once to set up its Shell wrapper.
 
 ## User Stories
 
@@ -95,35 +95,36 @@ Both reach Claude with no configuration. They use the **API Route** when the Ant
 59. As a user whose Claude Code isn't logged in, I want Claude Code's own error shown verbatim plus a next step, so that I see the real cause.
 60. As a user on a gateway or cloud account that only allows certain models, I want `HOWHUH_MODEL` to pick the model, so that How and Huh work with my account.
 61. As a user with a bad `HOWHUH_MODEL`, I want an error that names the value and tells me to unset it or pick another, so that I can fix the setting.
-62. As a user, I want How and Huh never to ask for, store or read a credential, so that adopting them adds no new secret to protect.
-63. As a user running Huh inside an untrusted repo, I want the Claude Code Route to ignore that repo's hooks, MCP servers, CLAUDE.md and settings `env`, so that a hostile folder can't run code or redirect my login token.
-64. As a user, I want my own Claude Code default model (say, Opus) not to apply, so that How and Huh stay fast and cheap.
-65. As a user on a dead network, I want the Claude Code Route to fail in seconds rather than minutes, so that I'm not left waiting.
-66. As a user, I want Ctrl-C to abort a hung request while the spinner runs, so that I'm never stuck.
+62. As a user who wants cheaper and faster, or more careful, answers, I want `HOWHUH_EFFORT` to set the reasoning effort, so that I choose the trade-off.
+63. As a user, I want How and Huh never to ask for, store or read a credential, so that adopting them adds no new secret to protect.
+64. As a user running Huh inside an untrusted repo, I want the Claude Code Route to ignore that repo's hooks, MCP servers, CLAUDE.md and settings `env`, so that a hostile folder can't run code or redirect my login token.
+65. As a user, I want my own Claude Code default model (say, Opus) not to apply, so that How and Huh stay fast and cheap.
+66. As a user on a dead network, I want the Claude Code Route to fail in seconds rather than minutes, so that I'm not left waiting.
+67. As a user, I want Ctrl-C to abort a hung request while the spinner runs, so that I'm never stuck.
 
 ### Privacy and disclosure
 
-67. As a privacy-minded user, I want a README section, "What How and Huh send", listing the Context, so that I know what leaves my machine.
-68. As a privacy-minded user, I want How and Huh never to send my cwd, shell history, file listings or git state, so that secrets in them stay local.
-69. As a Claude Code Route user, I want the README to say that Claude Code itself adds my cwd, account email, OS version and date, and that How and Huh can't turn that off, so that I can choose the Route knowingly.
+68. As a privacy-minded user, I want a README section, "What How and Huh send", listing the Context, so that I know what leaves my machine.
+69. As a privacy-minded user, I want How and Huh never to send my cwd, shell history, file listings or git state, so that secrets in them stay local.
+70. As a Claude Code Route user, I want the README to say that Claude Code itself adds my cwd, account email, OS version and date, and that How and Huh can't turn that off, so that I can choose the Route knowingly.
 
 ### Installing
 
-70. As a macOS user, I want `brew install abduelhamit/tap/how-huh` to install both commands without Gatekeeper prompts, so that installing is one line.
-71. As a Go developer, I want `go install github.com/abduelhamit/how-huh/cmd/how@latest` (and `cmd/huh`), so that I can install from source.
-72. As a Linux user without Homebrew, I want a `.tar.gz` per OS and architecture with `checksums.txt` that I can verify with `gh attestation verify`, so that I can trust the binary.
-73. As a user, I want one package and one version for both commands, so that they never drift apart.
+71. As a macOS user, I want `brew install abduelhamit/tap/how-huh` to install both commands without Gatekeeper prompts, so that installing is one line.
+72. As a Go developer, I want `go install github.com/abduelhamit/how-huh/cmd/how@latest` (and `cmd/huh`), so that I can install from source.
+73. As a Linux user without Homebrew, I want a `.tar.gz` per OS and architecture with `checksums.txt` that I can verify with `gh attestation verify`, so that I can trust the binary.
+74. As a user, I want one package and one version for both commands, so that they never drift apart.
 
 ### Maintaining
 
-74. As the maintainer, I want to cut a release by pushing a `vX.Y.Z` tag from `main`, so that releasing takes one step.
-75. As the maintainer, I want the release workflow to build, checksum, attest, publish and bump the tap formula, so that every channel updates together.
-76. As the maintainer, I want an eval workflow I can dispatch by hand on Linux and macOS runners, so that I can check answer quality before releases that touch prompts, the Context, the model ID or Claude Code compatibility.
-77. As the maintainer, I want the eval report to list each failing case with its Route, run, answer and reason, plus a separate drift section, so that I can see what regressed.
-78. As the maintainer, I want to turn any real bad answer into a new eval case, so that the check grows where it matters.
-79. As the maintainer, I want Dependabot and `govulncheck` in CI, so that I know when a vulnerability triggers a release.
-80. As a contributor, I want ordinary PR tests that need no secrets, so that fork PRs run the whole plumbing suite.
-81. As a future contributor adding a second **Backend**, I want to write one adapter behind `Ask`, so that adding it doesn't redesign the CLI surface or config.
+75. As the maintainer, I want to cut a release by pushing a `vX.Y.Z` tag from `main`, so that releasing takes one step.
+76. As the maintainer, I want the release workflow to build, checksum, attest, publish and bump the tap formula, so that every channel updates together.
+77. As the maintainer, I want an eval workflow I can dispatch by hand on Linux and macOS runners, so that I can check answer quality before releases that touch prompts, the Context, the model ID or Claude Code compatibility.
+78. As the maintainer, I want the eval report to list each failing case with its Route, run, answer and reason, plus a separate drift section, so that I can see what regressed.
+79. As the maintainer, I want to turn any real bad answer into a new eval case, so that the check grows where it matters.
+80. As the maintainer, I want Dependabot and `govulncheck` in CI, so that I know when a vulnerability triggers a release.
+81. As a contributor, I want ordinary PR tests that need no secrets, so that fork PRs run the whole plumbing suite.
+82. As a future contributor adding a second **Backend**, I want to write one adapter behind `Ask`, so that adding it doesn't redesign the CLI surface or config.
 
 ## Implementation Decisions
 
@@ -137,6 +138,7 @@ Both reach Claude with no configuration. They use the **API Route** when the Ant
   - There are no subcommands, because the arguments are free text. There's no `--model`, `--debug`, `--raw`, `--color`, config file or Backend selection.
 - Environment variables owned by How and Huh:
   - `HOWHUH_MODEL`: the model override, shared by both and passed verbatim to whichever Route runs.
+  - `HOWHUH_EFFORT`: the effort override, the same way.
   - `HOWHUH_WRAPPER=<shell>`: set only by the Shell wrapper, for one call.
 - Environment variables they read: `NO_COLOR`, `GLAMOUR_STYLE`, `LC_ALL`, `LC_MESSAGES`, `LANG`, `SHELL`, `XDG_STATE_HOME`, `XDG_CONFIG_HOME` and `ZDOTDIR`, plus whatever the SDK's credential chain reads.
 - Exit codes ([What do How and Huh say when a request can't be answered?](https://github.com/abduelhamit/how-huh/issues/11)):
@@ -249,8 +251,8 @@ From [What is the Backend boundary's shape and configuration?](https://github.co
 
   There's no rationale or reason field: Explain (Huh) covers the why, and an empty string means "no command".
 - Huh passes a nil schema and gets markdown text back. Explain (Huh) from How's menu makes the same call as a standalone `huh`.
-- **Model**: Haiku by default, always passed explicitly, so a user's own Claude Code default never applies. The API Route uses `claude-haiku-5-5`; the Claude Code Route uses the alias `haiku`, which also resolves under Bedrock or Vertex. `HOWHUH_MODEL` overrides the model, verbatim, on either Route. There's no fallback to `ANTHROPIC_MODEL`.
-- **Effort**: always `low`, not user-settable, with no thinking.
+- **Model**: Haiku by default, always passed explicitly, so a user's own Claude Code default never applies. Both Routes use `claude-haiku-5-5`. `HOWHUH_MODEL` overrides the model, verbatim, on either Route. There's no fallback to `ANTHROPIC_MODEL`.
+- **Effort**: `high` for any model, as Haiku at `low` guessed wrong facts in the eval. `HOWHUH_EFFORT` overrides it, verbatim, on either Route; there's no validation, as a bad value fails on either Route (see the Claude Code Route's result mapping). There's no thinking setting. The eval's grader is pinned to `low`.
 
 ### Claude Backend and Route selection
 
@@ -263,13 +265,13 @@ From [Which Claude auth path does v1 support?](https://github.com/abduelhamit/ho
 
   Only "no credential found" falls through to step 2. Every other API Route failure surfaces as is. `shortcut:` the detection matches the SDK's error text "no Anthropic credentials found", because `NoCredentialsError` isn't exported (anthropic-sdk-go `internal/auth`). Upgrade once upstream exports it.
 - **API Route**: `anthropic.NewClient()` with no credential option. That covers `ANTHROPIC_API_KEY`, gateways (`ANTHROPIC_AUTH_TOKEN` + `ANTHROPIC_BASE_URL`), `ant auth login` / `ANTHROPIC_PROFILE` and WIF.
-  - How uses `OutputConfig.Format` (anthropic-sdk-go v2.23+), and every call sets `OutputConfig.Effort: low`.
+  - How uses `OutputConfig.Format` (anthropic-sdk-go v2.23+), and every call sets `OutputConfig.Effort` as above.
   - On a 400 "This model does not support the effort parameter" (an overridden older model), the call is retried once without effort. `shortcut:` the detection matches error text.
   - The SDK's default retries apply (2).
   - The SDK's cloud-provider packages are not used.
 - **Claude Code Route**: the user's own `claude` binary, called with exactly:
 
-  `claude -p --safe-mode --setting-sources user --strict-mcp-config --tools "" --no-session-persistence --output-format json --model <model> --effort low --system-prompt <system> [--json-schema <schema>] <user message>`
+  `claude -p --safe-mode --setting-sources user --strict-mcp-config --tools "" --no-session-persistence --output-format json --model <model> --effort <effort> --system-prompt <system> [--json-schema <schema>] <user message>`
 
   - Never `--bare` (it drops subscription logins), never `--append-system-prompt` (it adds git status and the git user name), and never weakened.
   - Before each call, `claude --version` is checked against the minimum, **2.1.314** (about 10 ms). Below the minimum, or with unparsable output, the call fails and doesn't fall back.
@@ -279,6 +281,7 @@ From [Which Claude auth path does v1 support?](https://github.com/abduelhamit/ho
     - How takes `structured_output.command`. A missing `structured_output` means "no command", even on exit 0 with `is_error: false`.
     - Huh takes `result`.
     - If stdout isn't JSON, the error carries the subprocess's stderr and exit code.
+    - Otherwise any stderr is a failure carrying it, even with `is_error: false`: Claude Code warns there and answers anyway, as for an unknown `--effort`.
 - How and Huh never prompt for, read, store or pass a credential. All user-facing text says "your installed, logged-in Claude Code" and never names a subscription plan.
 
 ### Errors
@@ -297,7 +300,7 @@ From [What do How and Huh say when a request can't be answered?](https://github.
   |---|---|---|---|
   | No Route | `found no way to reach Claude.` | — | a list: set `ANTHROPIC_API_KEY` (console.anthropic.com); run `ant auth login`; install Claude Code 2.1.314 or later and log in. Then `See https://github.com/abduelhamit/how-huh#setup`, the only URL in any message |
   | Claude Code too old or unparsable | `Claude Code <version> is too old; How and Huh need 2.1.314 or later.` | the raw output, if unparsable | ``Run `claude update`, or set ANTHROPIC_API_KEY.`` |
-  | Claude Code `is_error` | `couldn't get an answer from Claude Code.` | `result` verbatim, or stderr and exit code if the output isn't JSON | ``Check that `claude` works on its own, or set ANTHROPIC_API_KEY to use the Anthropic API instead.`` |
+  | Claude Code `is_error`, or stderr | `couldn't get an answer from Claude Code.` | `result` verbatim, or stderr and exit code if the output isn't JSON, or stderr on an otherwise successful run | ``Check that `claude` works on its own, or set ANTHROPIC_API_KEY to use the Anthropic API instead.`` |
   | API Route 404 `not_found_error` | `couldn't get an answer from the Anthropic API.` | the SDK message | with `HOWHUH_MODEL` set: ``HOWHUH_MODEL is `x`; unset it or pick a model your credential can use.``; unset: `Set HOWHUH_MODEL to a model your account or gateway allows.` |
   | Any other API Route error (bad key, credits, 5xx, network, a gateway rejecting structured outputs) | same as the previous row | the SDK message | none: the API's own message says what to fix |
   | How: no command (a refusal, missing `structured_output`, a `max_tokens` cutoff, an empty `command`) | `Claude gave no command for that.` | the model's text, if any (`result`, or `stop_details.explanation`) | `Try rephrasing the task.` |
@@ -392,8 +395,9 @@ From [Which channels does v1 ship through, under which package names?](https://g
     - `is_error` mapping
     - a missing `structured_output` on exit 0 meaning "no command"
     - output that isn't JSON
+    - stderr failing an otherwise successful run
   - A **stub HTTP server** reached through `ANTHROPIC_BASE_URL` (with a dummy key) covers the API Route:
-    - the request's model, effort and output format
+    - the request's model, effort and output format, and their `HOWHUH_` overrides
     - the 404 `HOWHUH_MODEL` hint
     - the effort-unsupported retry
     - refusal and `stop_details` mapping
@@ -439,7 +443,6 @@ From [Which channels does v1 ship through, under which package names?](https://g
 - **Name collisions** ([Do the names how and huh collide with existing tools?](https://github.com/abduelhamit/how-huh/issues/8)): none in Homebrew core, Debian/Ubuntu, Arch official, Nixpkgs or shell builtins. Expect discoverability competition from small same-niche AI CLIs.
 - **Accepted gaps**:
   - A gateway that rejects `output_config.format` breaks How on the API Route; this isn't detected.
-  - The `haiku` alias moves to newer Haikus with Claude Code releases.
   - `how 2>/dev/null` hides the input prompt and waits.
 - **Unverified facts** carried over from the tickets:
   - Claude Code's exact `-p` output on a refusal and on `error_max_structured_output_retries`.

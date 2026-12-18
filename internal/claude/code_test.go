@@ -69,7 +69,7 @@ func (s stub) argv(t *testing.T) []string {
 func TestClaudeCodeRouteRunsTheHardenedInvocation(t *testing.T) {
 	s := stubClaude(t)
 
-	answer, err := claude.NewCode("").Ask(context.Background(), "SYSTEM\nline 2", "USER", nil)
+	answer, err := claude.NewCode("", "").Ask(context.Background(), "SYSTEM\nline 2", "USER", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -77,17 +77,18 @@ func TestClaudeCodeRouteRunsTheHardenedInvocation(t *testing.T) {
 		t.Errorf("answer = %q", answer)
 	}
 	want := []string{"-p", "--safe-mode", "--setting-sources", "user", "--strict-mcp-config", "--tools", "",
-		"--no-session-persistence", "--output-format", "json", "--model", "haiku", "--effort", "low",
+		"--no-session-persistence", "--output-format", "json", "--model", "claude-haiku-5-5", "--effort", "high",
 		"--system-prompt", "SYSTEM\nline 2", "USER"}
 	if got := s.argv(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("argv = %q\nwant   %q", got, want)
 	}
 }
 
-func TestClaudeCodeRoutePassesTheSchemaAndHOWHUH_MODEL(t *testing.T) {
+func TestClaudeCodeRoutePassesTheSchemaHOWHUH_MODELAndHOWHUH_EFFORT(t *testing.T) {
 	s := stubClaude(t)
 	noCredentials(t)
 	t.Setenv("HOWHUH_MODEL", "claude-sonnet-5-5[1m]")
+	t.Setenv("HOWHUH_EFFORT", "xhigh")
 	s.write(t, "reply", `{"type":"result","subtype":"success","is_error":false,"result":"","structured_output":{"command":"ls -la"}}`)
 	schema := map[string]any{"type": "object"}
 
@@ -99,7 +100,7 @@ func TestClaudeCodeRoutePassesTheSchemaAndHOWHUH_MODEL(t *testing.T) {
 		t.Errorf("answer = %q, want the structured output", answer)
 	}
 	want := []string{"-p", "--safe-mode", "--setting-sources", "user", "--strict-mcp-config", "--tools", "",
-		"--no-session-persistence", "--output-format", "json", "--model", "claude-sonnet-5-5[1m]", "--effort", "low",
+		"--no-session-persistence", "--output-format", "json", "--model", "claude-sonnet-5-5[1m]", "--effort", "xhigh",
 		"--system-prompt", "S", "--json-schema", `{"type":"object"}`, "U"}
 	if got := s.argv(t); !reflect.DeepEqual(got, want) {
 		t.Errorf("argv = %q\nwant   %q", got, want)
@@ -115,7 +116,7 @@ func TestMissingStructuredOutputIsNoCommand(t *testing.T) {
 			s := stubClaude(t)
 			s.write(t, "reply", tt.reply)
 
-			_, err := claude.NewCode("").Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
+			_, err := claude.NewCode("", "").Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
 			if r := as[*core.Refusal](t, err); r.Text != "I can't help with that." {
 				t.Errorf("Text = %q, want result", r.Text)
 			}
@@ -142,7 +143,7 @@ func TestIsErrorIsAFailureWhateverTheSubtype(t *testing.T) {
 			s.write(t, "reply", tt.reply)
 			s.write(t, "exit", tt.exit)
 
-			_, err := claude.NewCode("").Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
+			_, err := claude.NewCode("", "").Ask(context.Background(), "S", "U", map[string]any{"type": "object"})
 			want := core.Error{What: "couldn't get an answer from Claude Code.", Detail: tt.detail, Next: ccNext}
 			if e := as[*core.Error](t, err); *e != want {
 				t.Errorf("err = %+v\nwant  %+v", *e, want)
@@ -157,9 +158,22 @@ func TestOutputThatIsNotJSONShowsStderrAndTheExitCode(t *testing.T) {
 	s.write(t, "stderr", "error: unknown option '--safe-mode'\n")
 	s.write(t, "exit", "3")
 
-	_, err := claude.NewCode("").Ask(context.Background(), "S", "U", nil)
+	_, err := claude.NewCode("", "").Ask(context.Background(), "S", "U", nil)
 	want := core.Error{What: "couldn't get an answer from Claude Code.",
 		Detail: "error: unknown option '--safe-mode'\nexit code 3", Next: ccNext}
+	if e := as[*core.Error](t, err); *e != want {
+		t.Errorf("err = %+v\nwant  %+v", *e, want)
+	}
+}
+
+// Claude Code answers despite an unknown --effort, warning on stderr only.
+func TestStderrFailsAnOtherwiseSuccessfulRun(t *testing.T) {
+	s := stubClaude(t)
+	warning := "Warning: Unknown --effort value 'hihg' — ignoring it and using the default effort. Valid values: low, medium, high, xhigh, max."
+	s.write(t, "stderr", warning+"\n")
+
+	_, err := claude.NewCode("", "hihg").Ask(context.Background(), "S", "U", nil)
+	want := core.Error{What: "couldn't get an answer from Claude Code.", Detail: warning, Next: ccNext}
 	if e := as[*core.Error](t, err); *e != want {
 		t.Errorf("err = %+v\nwant  %+v", *e, want)
 	}
@@ -181,7 +195,7 @@ func TestClaudeCodeRouteForcesRetriesDropsEffortAndKeepsStdinOut(t *testing.T) {
 	os.Stdin = r
 	t.Cleanup(func() { os.Stdin = stdin; r.Close() })
 
-	if _, err := claude.NewCode("").Ask(context.Background(), "S", "U", nil); err != nil {
+	if _, err := claude.NewCode("", "").Ask(context.Background(), "S", "U", nil); err != nil {
 		t.Fatal(err)
 	}
 	env := "\n" + s.read(t, "env")
@@ -209,7 +223,7 @@ func TestClaudeCodeBelowTheFloorFailsBeforeAsking(t *testing.T) {
 			s := stubClaude(t)
 			s.write(t, "version", tt.version)
 
-			_, err := claude.NewCode("").Ask(context.Background(), "S", "U", nil)
+			_, err := claude.NewCode("", "").Ask(context.Background(), "S", "U", nil)
 			want := core.Error{What: tt.what, Detail: tt.detail, Next: "Run `claude update`, or set ANTHROPIC_API_KEY."}
 			if e := as[*core.Error](t, err); *e != want {
 				t.Errorf("err = %+v\nwant  %+v", *e, want)
@@ -226,7 +240,7 @@ func TestClaudeCodeVersionIsCheckedBeforeEachCall(t *testing.T) {
 		t.Run(version, func(t *testing.T) {
 			s := stubClaude(t)
 			s.write(t, "version", version)
-			c := claude.NewCode("")
+			c := claude.NewCode("", "")
 
 			for range 2 {
 				if _, err := c.Ask(context.Background(), "S", "U", nil); err != nil {
@@ -242,7 +256,7 @@ func TestClaudeCodeVersionIsCheckedBeforeEachCall(t *testing.T) {
 
 func TestAnUnencodableSchemaIsAClaudeCodeRouteError(t *testing.T) {
 	stubClaude(t)
-	_, err := claude.NewCode("").Ask(context.Background(), "S", "U", map[string]any{"type": make(chan int)})
+	_, err := claude.NewCode("", "").Ask(context.Background(), "S", "U", map[string]any{"type": make(chan int)})
 	if e := as[*core.Error](t, err); e.What != "couldn't get an answer from Claude Code." {
 		t.Errorf("err = %#v, want the Claude Code Route's *core.Error", err)
 	}

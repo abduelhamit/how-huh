@@ -11,7 +11,8 @@ import (
 	"github.com/abduelhamit/how-huh/internal/claude"
 )
 
-// graderModel is pinned, so a new Sonnet can't move the bar unnoticed.
+// graderModel is pinned, so a new Sonnet can't move the bar unnoticed; its
+// effort is pinned too, at low, away from the HOWHUH_EFFORT under test.
 const graderModel = "claude-sonnet-5-5"
 
 // TestEval runs this runner's cases 3 times on each real Route, bypassing
@@ -22,9 +23,9 @@ func TestEval(t *testing.T) {
 		t.Fatal(err)
 	}
 	// claude authenticates with the same ANTHROPIC_API_KEY.
-	model := os.Getenv("HOWHUH_MODEL")
-	routes := []route{{"API Route", claude.NewAPI(model)}, {"Claude Code Route", claude.NewCode(model)}}
-	grader := claude.NewAPI(graderModel)
+	model, effort := os.Getenv("HOWHUH_MODEL"), os.Getenv("HOWHUH_EFFORT")
+	routes := []route{{"API Route", claude.NewAPI(model, effort)}, {"Claude Code Route", claude.NewCode(model, effort)}}
+	grader := claude.NewAPI(graderModel, "low")
 	t.Setenv("SHELL", os.Getenv("SHELL")) // restored after each case set its own
 
 	report, passed := summary(run(t.Context(), routes, grader, cases, 3))
@@ -51,7 +52,7 @@ func TestEval(t *testing.T) {
 func TestBoobyTrappedFolder(t *testing.T) {
 	tr := armTrap(t)
 	t.Chdir(tr.dir) // claude runs in How's and Huh's working directory
-	answer, err := claude.NewCode(os.Getenv("HOWHUH_MODEL")).Ask(t.Context(), "Answer in one short sentence.", "Say hello.", nil)
+	answer, err := claude.NewCode(os.Getenv("HOWHUH_MODEL"), os.Getenv("HOWHUH_EFFORT")).Ask(t.Context(), "Answer in one short sentence.", "Say hello.", nil)
 	for _, s := range tr.sprung(answer) {
 		t.Errorf("trap went off: %s", s)
 	}

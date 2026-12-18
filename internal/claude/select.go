@@ -18,15 +18,16 @@ import (
 // the SDK's credential chain yields a credential, else the Claude Code Route
 // when claude is on PATH. Only a missing credential falls through, which
 // includes an unnamed default profile without usable credentials, as after
-// `ant auth logout`; any other API Route failure surfaces from Ask. Either Route takes HOWHUH_MODEL.
+// `ant auth logout`; any other API Route failure surfaces from Ask. Either Route takes HOWHUH_MODEL
+// and HOWHUH_EFFORT.
 func New() core.Backend {
-	model := os.Getenv("HOWHUH_MODEL")
-	api := NewAPI(model)
+	model, effort := os.Getenv("HOWHUH_MODEL"), os.Getenv("HOWHUH_EFFORT")
+	api := NewAPI(model, effort)
 	if !api.noCredential() {
 		return api
 	}
 	if _, err := exec.LookPath("claude"); err == nil {
-		return NewCode(model)
+		return NewCode(model, effort)
 	}
 	return noRoute{}
 }
