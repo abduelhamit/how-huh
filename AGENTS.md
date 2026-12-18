@@ -2,6 +2,8 @@
 
 **Spec**: `docs/spec.md` is the behavior spec for How and Huh.
 
+**Checks**: `.githooks/pre-commit` runs CI's vet, lint and tests. Enable it once per clone with `git config core.hooksPath .githooks`. Run by hand, `go vet` and `golangci-lint` skip `eval/` without `-tags eval` / `--build-tags eval`.
+
 ## Agent skills
 
 ### Issue tracker
